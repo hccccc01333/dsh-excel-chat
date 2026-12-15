@@ -145,7 +145,7 @@ details」的真人点击与截图仍未取得，因此实机效果不下结论�
   “已显示前 2000 行 × 100 列”，不再静默丢数据；
 - **全屏**：网格上方新增「全屏」按钮，以 `position:fixed` 覆盖层占满窗口
   （Esc 或按钮退出；窗口缩放自动重建网格，视口高度跟随窗口）；内联视口
-  也从 420px 提升到 560px；
+  也从 420px 提升到 560px（v0.47.0 起改为默认折叠的 320px）；
 - **滚动**：x-data-spreadsheet 内建横/纵滚动条，行×列超过视口即可滚动；
 - **宽表编辑修复**：`cell-edited` 的列名换算从 `String.fromCharCode(65 +
   colIndex)`（第 27 列起产出非法引用）改为 Excel 进制换算（AA/BZ/…），
@@ -172,7 +172,8 @@ details」的真人点击与截图仍未取得，因此实机效果不下结论�
    编辑器 `focus()` 强制 `preventScroll`，编辑单元格不再滚动整个输出列。
 3. **尺寸自己给**：`view.width` 的默认值是整窗宽（`documentElement.clientWidth`），
    放进几百像素的详情列会画出一张被裁掉的表，自带横向滚动条落在可视区外。
-   现在宽度来自列宽测量 + `ResizeObserver`；高度仍是 560px（全屏为窗口高 - 96）。
+   现在宽度来自列宽测量 + `ResizeObserver`；高度仍是 560px（全屏为窗口高 - 96；
+   v0.47.0 起内联高度改为 320px，卡片默认折叠，展开状态由宿主 `useDisclosure` 管理）。
 
 另外：库没有 `destroy()`，`resize/click/paste/keydown` 全绑在 `window` 上，
 构造期记录下来、卸载时移除。
@@ -185,3 +186,16 @@ details」的真人点击与截图仍未取得，因此实机效果不下结论�
 DOM 守卫（window 监听回收、按键归属、编辑器焦点）抽到 `src/client/dom-guards.ts`，
 分别由 `tests/client-view-model.test.ts` 与 `tests/client-dom-guards.test.ts` 覆盖
 （jsdom，不需要 React）；`index.tsx` 只留组件与事件编排。
+
+## 紧凑卡片与新增结果卡（v0.47.0）
+
+- 所有专用结果卡统一使用 `ToolCard`：头部一行标题 + 摘要 + 徽标始终可见，默认
+  折叠；点标题展开或收起，展开状态走宿主 `useDisclosure` 并随外层轮次重置。
+  展开正文最高 `min(420px, 68vh)` 并内部滚动；折叠时不挂载正文（也不创建
+  x-data-spreadsheet 实例），全屏按钮展开后仍把网格提升为 fixed 覆盖层。
+- 长内容在组件内截断并提示剩余数量：结构画像每表最多 24 列、公式异常最多
+  30 条、依赖追踪每侧最多 40 个节点、工作簿对比最多 100 行。
+- 新增 5 个 `tool.call.toolview` 注册：`excel_profile`（列画像表）、
+  `excel_semantic_profile`（列角色/粒度/派生指标/关联键）、
+  `excel_validate_formulas`（异常/错误/循环引用）、`excel_trace`（上下游节点
+  与深度截断提示）、`excel_diff_workbook`（新增/删除/修改与前后对照）。
