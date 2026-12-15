@@ -4,14 +4,19 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+- **修复热重载后 ExcelJS 缓存空壳导致取不到构造器。** DSH 0.3 下热重载插件后，
+  Node 的 CommonJS 缓存可能保留 `exceljs` 的空导出，读写工作簿的工具会报
+  `ExcelJS.Workbook is not a constructor`。现在经 `createRequire` 取导出，发现空壳时
+  清掉 `exceljs` 自己的缓存再重试，对话里的表格卡片恢复正常渲染。
+
 ## v0.46.1 — 2026-12-15
 
 <!-- Write user-visible changes here before the next release. -->
 
-- **修复 DSH 0.3 下取不到 ExcelJS 构造器的问题。** 热重载插件后，Node 的
-  CommonJS 缓存里可能留着 `exceljs` 的空壳导出，读写工作簿的工具会报
-  `ExcelJS.Workbook is not a constructor`。现在统一经 `createRequire` 解包取得真正的
-  导出，发现空壳时清掉 `exceljs` 自己的缓存再重试，对话里的表格卡片恢复正常渲染。
+- **修复 DSH 0.3 下取不到 ExcelJS 构造器的问题。** 在 DSH 0.3 的插件解析层里
+  `import ExcelJS from 'exceljs'` 可能拿到不含 `Workbook` 的模块外壳，读写工作簿的
+  工具会报 `ExcelJS.Workbook is not a constructor`。现在统一经 `createRequire` 和
+  命名空间解包取得真正的导出再构造工作簿，对话里的表格卡片恢复正常渲染。
 
 ## v0.46.0 — 2026-12-15
 
