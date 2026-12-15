@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from '../exceljs.ts'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ExcelStyle } from '../operation-types.ts'
@@ -26,7 +27,7 @@ export async function buildCorpusWorkbook(
   id: string,
   sheets: CorpusSheet[],
 ): Promise<string> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   for (const spec of sheets) {
     const ws = workbook.addWorksheet(spec.name)
     spec.headers.forEach((header, index) => {

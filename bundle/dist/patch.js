@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { readFile } from 'node:fs/promises';
 import { cellContent, contentToCellValue, stripPivotTableParts } from './workbook.js';
 import { writeWorkbookPreserving } from './preserve-write.js';
@@ -21,7 +21,7 @@ export function revertPatches(cells, patches) {
 }
 export async function applyPatchesToWorkbook(inputPath, patches, outputPath = inputPath) {
     const original = await readFile(inputPath);
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(original));
     for (const patch of patches) {
         const bang = patch.id.lastIndexOf('!');

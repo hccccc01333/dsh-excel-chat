@@ -1,0 +1,1 @@
+{"version":3,"file":"exceljs.d.ts","sourceRoot":"","sources":["../../src/exceljs.ts"],"names":[],"mappings":"AAEA,OAAO,KAAK,OAAO,MAAM,SAAS,CAAA;AAElC,KAAK,aAAa,GAAG;IAAE,QAAQ,EAAE,UAAU,OAAO,CAAC,QAAQ,CAAA;CAAE,CAAA;AAO7D;;;;;;;;GAQG;AACH,wBAAgB,aAAa,CAAC,KAAK,EAAE,OAAO,GAAG,aAAa,GAAG,SAAS,CAWvE;AAuBD,wBAAgB,WAAW,IAAI,OAAO,CAAC,QAAQ,CAE9C"}

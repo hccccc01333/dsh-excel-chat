@@ -2,6 +2,7 @@ import { access, mkdtemp, readFile, readdir } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { validate } from './validator.ts'
 import { t, listJoin, listSeparator } from './i18n.ts'
 import { readWorkbookCells } from './workbook.ts'
@@ -77,7 +78,7 @@ export async function runDoctorChecks(options: { profileDirs?: string[] } = {}):
   try {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-doctor-'))
     const path = join(dir, 'smoke.xlsx')
-    const workbook = new ExcelJS.Workbook()
+    const workbook = newWorkbook()
     const sheet = workbook.addWorksheet('订单')
     sheet.getCell('A1').value = '数量'
     sheet.getCell('B1').value = '金额'

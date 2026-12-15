@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { readFile } from 'node:fs/promises';
 import { numberToColumn } from './formula.js';
 import { stripPivotTableParts } from './workbook.js';
@@ -17,7 +17,7 @@ const TOP_LIMIT = 300;
  * large sheets readable in one tool call instead of dumping every cell.
  */
 export async function profileWorkbook(path, sheet) {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(await readFile(path)));
     const sheets = [];
     for (const worksheet of workbook.worksheets) {

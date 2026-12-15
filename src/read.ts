@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { readFile } from 'node:fs/promises'
 import { columnToNumber, numberToColumn } from './formula.ts'
 import { stripPivotTableParts } from './workbook.ts'
@@ -94,7 +95,7 @@ function describeCell(sheet: ExcelJS.Worksheet, column: string, row: number): Re
 
 /** Precisely read cells (values, formulas, types, and formats) from an .xlsx file. */
 export async function readWorkbookDetail(path: string, options: ReadWorkbookOptions = {}): Promise<ReadSheetResult[]> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(await readFile(path)) as any)
   const results: ReadSheetResult[] = []
   for (const sheet of workbook.worksheets) {

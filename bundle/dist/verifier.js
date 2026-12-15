@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { t, listJoin } from './i18n.js';
 import { normalizeCellId } from './score.js';
 import { readWorkbookCells, stripPivotTableParts } from './workbook.js';
@@ -557,7 +557,7 @@ function formatValue(value) {
     return value === undefined ? t('缺失') : JSON.stringify(value);
 }
 async function loadWorkbook(path) {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(await readFile(path)));
     return workbook;
 }

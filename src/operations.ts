@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import {
   columnToNumber,
   normalizeSheet,
@@ -85,7 +86,7 @@ export async function applyOperationsToWorkbook(
   options: ApplyOperationsOptions = {},
 ): Promise<ApplyOperationsResult> {
   const original = await readFile(inputPath)
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(original) as any)
   const warnings: OperationWarning[] = []
   const annotations = emptyAnnotations()

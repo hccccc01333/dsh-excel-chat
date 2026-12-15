@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { strFromU8, unzipSync } from 'fflate'
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { t, listJoin, listSeparator } from './i18n.ts'
 import { normalizeCellId } from './score.ts'
 import { readWorkbookCells, stripPivotTableParts } from './workbook.ts'
@@ -779,7 +780,7 @@ function formatValue(value: string | null | undefined): string {
 }
 
 async function loadWorkbook(path: string): Promise<ExcelJS.Workbook> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(await readFile(path)) as any)
   return workbook
 }

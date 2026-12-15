@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -51,7 +51,7 @@ export function stripPivotTableParts(data) {
     return Buffer.from(zipSync(files));
 }
 export async function readWorkbookCells(data) {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(data));
     const cells = {};
     workbook.eachSheet((sheet) => {
@@ -124,7 +124,7 @@ export function plainContent(content) {
  * has to know the sheets before it can validate them.
  */
 export async function readWorkbookSheetNames(path) {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(await readFile(path)));
     return workbook.worksheets.map((sheet) => sheet.name);
 }
@@ -150,7 +150,7 @@ export async function readWorkbookSheetNames(path) {
  * rather than re-stamped), so this normalization is safe.
  */
 export async function workbookFingerprint(path) {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(await readFile(path)));
     const parts = unzipSync(new Uint8Array(await workbook.xlsx.writeBuffer()));
     const hash = createHash('sha256');

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { t } from './i18n.ts'
 import { validate } from './validator.ts'
 import { readWorkbookCells, stripPivotTableParts } from './workbook.ts'
@@ -29,7 +30,7 @@ export interface HealthReportResult {
  */
 export async function writeWorkbookHealthReport(path: string, outPath?: string): Promise<HealthReportResult> {
   const original = await readFile(path)
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(original) as any)
   const cells = await readWorkbookCells(original)
   const result = validate(cells)

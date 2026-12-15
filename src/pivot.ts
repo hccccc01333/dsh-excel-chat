@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -95,7 +96,7 @@ export async function createPivotTable(
     throw new Error('native pivot tables require Windows with Microsoft Excel installed')
   }
 
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(await readFile(inputPath) as any)
   const source = workbook.getWorksheet(options.sheet)
   if (!source) requireSheet(workbook, options.sheet)

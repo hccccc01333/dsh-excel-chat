@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { stripPivotTableParts } from './workbook.ts'
 import { EXCEL_ERROR_VALUES } from './error-values.ts'
 
@@ -31,7 +32,7 @@ export interface ErrorScan {
  * turn the check into noise.
  */
 export async function findErrorCells(data: Uint8Array, sheetFilter?: string): Promise<ErrorScan> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(data) as any)
   const errorCells: ErrorCell[] = []
   const counts: Record<string, number> = {}

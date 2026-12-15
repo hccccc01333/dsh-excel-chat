@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { stripPivotTableParts } from './workbook.js';
 export { EXCEL_ERROR_VALUES } from './error-values.js';
 /**
@@ -11,7 +11,7 @@ export { EXCEL_ERROR_VALUES } from './error-values.js';
  * turn the check into noise.
  */
 export async function findErrorCells(data, sheetFilter) {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(data));
     const errorCells = [];
     const counts = {};

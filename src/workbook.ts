@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
@@ -46,7 +47,7 @@ export function stripPivotTableParts(data: Uint8Array): Uint8Array {
 }
 
 export async function readWorkbookCells(data: Uint8Array): Promise<Record<string, string>> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(data) as any)
   const cells: Record<string, string> = {}
   workbook.eachSheet((sheet) => {
@@ -120,7 +121,7 @@ export function plainContent(content: string): string {
  * has to know the sheets before it can validate them.
  */
 export async function readWorkbookSheetNames(path: string): Promise<string[]> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(await readFile(path)) as any)
   return workbook.worksheets.map((sheet) => sheet.name)
 }
@@ -147,7 +148,7 @@ export async function readWorkbookSheetNames(path: string): Promise<string[]> {
  * rather than re-stamped), so this normalization is safe.
  */
 export async function workbookFingerprint(path: string): Promise<string> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(await readFile(path)) as any)
   const parts = unzipSync(new Uint8Array(await workbook.xlsx.writeBuffer()))
   const hash = createHash('sha256')

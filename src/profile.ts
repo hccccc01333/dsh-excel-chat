@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { readFile } from 'node:fs/promises'
 import { numberToColumn } from './formula.ts'
 import { stripPivotTableParts } from './workbook.ts'
@@ -62,7 +63,7 @@ export interface WorkbookProfile {
  * large sheets readable in one tool call instead of dumping every cell.
  */
 export async function profileWorkbook(path: string, sheet?: string): Promise<WorkbookProfile> {
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(await readFile(path)) as any)
   const sheets: SheetProfile[] = []
   for (const worksheet of workbook.worksheets) {

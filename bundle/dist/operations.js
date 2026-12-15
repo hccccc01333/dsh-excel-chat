@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { columnToNumber, numberToColumn, parseCellId, } from './formula.js';
 import { listJoin, t } from './i18n.js';
 import { applyPreserved, capturePreserved, isEmpty } from './preserve.js';
@@ -51,7 +51,7 @@ function samePath(a, b) {
 }
 export async function applyOperationsToWorkbook(inputPath, operations, outputPath, options = {}) {
     const original = await readFile(inputPath);
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(original));
     const warnings = [];
     const annotations = emptyAnnotations();

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { readFile } from 'node:fs/promises'
 import { cellContent, contentToCellValue, stripPivotTableParts } from './workbook.ts'
 import { writeWorkbookPreserving } from './preserve-write.ts'
@@ -36,7 +37,7 @@ export async function applyPatchesToWorkbook(
   outputPath: string = inputPath,
 ): Promise<void> {
   const original = await readFile(inputPath)
-  const workbook = new ExcelJS.Workbook()
+  const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(original) as any)
   for (const patch of patches) {
     const bang = patch.id.lastIndexOf('!')

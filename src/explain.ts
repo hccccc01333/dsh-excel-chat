@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { t, listJoin, listSeparator } from './i18n.ts'
 import ExcelJS from 'exceljs'
+import { newWorkbook } from './exceljs.ts'
 import { parseFormula, type ParsedRef } from './formula.ts'
 import { stripPivotTableParts } from './workbook.ts'
 import { requireSheet } from './op/core.ts'
@@ -100,7 +101,7 @@ export function explainFormula(formula: string): FormulaExplanation {
 
 /** Read the formula (or value) of one cell from an .xlsx file. */
 export async function readCellContent(path: string, cellId: string): Promise<string> {
-  const workbook = new ExcelJS.Workbook()
+    const workbook = newWorkbook()
   await workbook.xlsx.load(stripPivotTableParts(await readFile(path)) as any)
   const bang = cellId.lastIndexOf('!')
   const sheetName = bang >= 0 ? cellId.slice(0, bang) : workbook.worksheets[0]!.name

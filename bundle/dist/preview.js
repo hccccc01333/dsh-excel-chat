@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { getLanguage, t } from './i18n.js';
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { columnToNumber, numberToColumn } from './formula.js';
 import { profileWorkbook } from './profile.js';
 import { readWorkbookDetail } from './read.js';
@@ -11,7 +11,7 @@ import { stripPivotTableParts } from './workbook.js';
  * the workbook. Pure ExcelJS + string building, no new dependencies.
  */
 export async function buildWorkbookPreview(path, options = {}) {
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(await readFile(path)));
     const profile = await profileWorkbook(path, options.sheet);
     const primary = profile.sheets[0];

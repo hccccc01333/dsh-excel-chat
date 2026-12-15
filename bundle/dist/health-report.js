@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import ExcelJS from 'exceljs';
+import { newWorkbook } from './exceljs.js';
 import { t } from './i18n.js';
 import { validate } from './validator.js';
 import { readWorkbookCells, stripPivotTableParts } from './workbook.js';
@@ -18,7 +18,7 @@ export const HEALTH_REPORT_SHEET = '_dsh_体检报告';
  */
 export async function writeWorkbookHealthReport(path, outPath) {
     const original = await readFile(path);
-    const workbook = new ExcelJS.Workbook();
+    const workbook = newWorkbook();
     await workbook.xlsx.load(stripPivotTableParts(original));
     const cells = await readWorkbookCells(original);
     const result = validate(cells);
