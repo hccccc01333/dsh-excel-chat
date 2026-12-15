@@ -4,6 +4,10 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+## v0.46.0 — 2026-12-15
+
+<!-- Write user-visible changes here before the next release. -->
+
 - **适配 DSH 0.3（issue #7）。** `@deepseek-ai/dsh-*` 的 peer 范围放宽到
   `<0.4.0-0`，0.3.0-rc 不再被启动器判为不兼容而整包跳过；开发与测试依赖升到
   0.3.0-rc.2，工具执行器改用更名后的 `dsh-tool-registry-native`。测试宿主按
