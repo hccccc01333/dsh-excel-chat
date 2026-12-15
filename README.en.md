@@ -55,7 +55,7 @@ genuinely drive Excel — charts, native pivot tables, PDF export — require Wi
 
 ## What's new
 
-**v0.46.1**（2026-12-15）· [Full changelog](CHANGELOG.md) · [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases)
+**v0.46.2**（2026-12-15）· [Full changelog](CHANGELOG.md) · [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases)
 ## Contents
 
 - [Why this exists](#why-this-exists) · [What's new](#whats-new)
@@ -186,7 +186,7 @@ subtotals, merges and mail merge work across platforms. Chart creation and editi
 native pivot tables, chart PNG export and PDF export need Windows with a local Excel
 install.
 
-**Pinning a version**: `dsh plugin --profile demo add dsh-excel-chat@0.46.1` (omitting
+**Pinning a version**: `dsh plugin --profile demo add dsh-excel-chat@0.46.2` (omitting
 the version gets `latest`).
 
 **Switching the output language** (Chinese by default): add an override to your profile's

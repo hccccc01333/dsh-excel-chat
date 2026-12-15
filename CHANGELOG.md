@@ -4,6 +4,10 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+## v0.46.2 — 2026-12-15
+
+<!-- Write user-visible changes here before the next release. -->
+
 - **修复热重载后 ExcelJS 缓存空壳导致取不到构造器。** DSH 0.3 下热重载插件后，
   Node 的 CommonJS 缓存可能保留 `exceljs` 的空导出，读写工作簿的工具会报
   `ExcelJS.Workbook is not a constructor`。现在经 `createRequire` 取导出，发现空壳时
