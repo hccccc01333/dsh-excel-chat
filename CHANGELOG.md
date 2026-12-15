@@ -4,6 +4,10 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+## v0.46.1 — 2026-12-15
+
+<!-- Write user-visible changes here before the next release. -->
+
 - **修复 DSH 0.3 下取不到 ExcelJS 构造器的问题。** 在 DSH 0.3 的插件解析层里
   `import ExcelJS from 'exceljs'` 可能拿到不含 `Workbook` 的模块外壳，读写工作簿的
   工具会报 `ExcelJS.Workbook is not a constructor`。现在统一经 `createRequire` 和
