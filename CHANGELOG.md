@@ -4,6 +4,10 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+## v0.47.0 — 2026-12-15
+
+<!-- Write user-visible changes here before the next release. -->
+
 - **对话里的工具卡片改为默认折叠的紧凑样式。** 每个专用卡片先显示一行标题和摘要
   （工作表、行列数、异常数、依赖跳数等），点击才展开正文；正文有高度上限和内部
   滚动，内联表格高度从 560px 降到 320px，全屏按钮仍在。折叠状态走 DSH 0.3 的
