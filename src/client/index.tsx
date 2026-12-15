@@ -24,6 +24,7 @@ import {
   FULLSCREEN_RENDER_ROWS,
   columnName,
   measureSheets,
+  parseCellId,
   selectSheet,
   toGridData,
   type TableShape,
@@ -42,12 +43,24 @@ import {
   FindView,
   InsightView,
   MenuView,
+  ProfileView,
+  SemanticProfileView,
   SummaryView,
+  ToolCard,
+  TraceView,
+  ValidationView,
+  WorkbookDiffView,
   type DiffData,
   type FindData,
   type InsightData,
   type MenuData,
+  type ProfileData,
+  type SemanticProfileData,
+  type ToolCardState,
   type UseText,
+  type ValidationData,
+  type TraceData,
+  type WorkbookDiffData,
 } from './components.tsx'
 
 /** Tools whose settled result is a cell table (excel_read / excel_preview). */
@@ -58,6 +71,16 @@ const SUMMARY_TOOLS = new Set(['excel_insight', 'excel_operate', 'excel_autofix'
 const DIFF_TOOLS = new Set(['excel_autofix', 'excel_task'])
 /** Tools whose settled result is a workbook-wide find match table. */
 const FIND_TOOLS = new Set(['excel_find'])
+/** Workbooks structural profile. */
+const PROFILE_TOOLS = new Set(['excel_profile'])
+/** Semantic column roles and sheet grain. */
+const SEMANTIC_PROFILE_TOOLS = new Set(['excel_semantic_profile'])
+/** Formula health scan. */
+const VALIDATION_TOOLS = new Set(['excel_validate_formulas'])
+/** Dependency trace around one cell. */
+const TRACE_TOOLS = new Set(['excel_trace'])
+/** Cell-level diff between two workbooks. */
+const WORKBOOK_DIFF_TOOLS = new Set(['excel_diff_workbook'])
 
 export const inject = ['slots', 'remote.commands', 'locale']
 
@@ -139,7 +162,25 @@ function settledText(block: ToolCallViewProps['block']): string | null {
 }
 
 /** Inline viewport height; the fullscreen overlay uses most of the window. */
-const INLINE_VIEW_HEIGHT = 560
+const INLINE_VIEW_HEIGHT = 320
+
+interface HostDisclosure {
+  expanded: boolean
+  toggle: () => void
+}
+
+/**
+ * One disclosure per tool call. DSH supplies `useDisclosure` so the host resets
+ * expanded cards with the enclosing Turn; when a harness omits it, a local
+ * boolean keeps keyboard toggling functional. Grids start collapsed like the
+ * host's own tool rows, so the transcript alone stays compact.
+ */
+function useToolCardDisclosure(useHost?: () => HostDisclosure): ToolCardState {
+  const [expanded, setExpanded] = useState(false)
+  const host = typeof useHost === 'function' ? useHost() : undefined
+  if (host !== undefined) return { expanded: host.expanded, toggle: host.toggle }
+  return { expanded, toggle: () => setExpanded((value) => !value) }
+}
 
 /** Real spreadsheet grid (Excel-like) for excel_read / excel_preview results. */
 function SpreadsheetView({
@@ -337,6 +378,8 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
   const [overrides, setOverrides] = useState<Record<string, string | null>>({})
   /** The last in-place edit; `/excel-undo` reverts exactly one edit. */
   const undoTarget = useRef<{ id: string; previous: string | null } | null>(null)
+  const hostUseDisclosure = (props as unknown as { useDisclosure?: () => HostDisclosure }).useDisclosure
+  const card = useToolCardDisclosure(hostUseDisclosure)
   const text = settledText(block)
   /**
    * Parse once per result, not once per render.
@@ -374,6 +417,7 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
     : undefined
   if (TABLE_TOOLS.has(toolName) && parsed !== null) {
     const value = parsed as TableShape
+    const tableTitle = toolName === 'excel_preview' ? t('excelPreview') : t('excelRead')
     if (Array.isArray(value.sheets) && value.sheets.length > 0) {
       const record = parsed as { path?: string; previewPath?: string }
       const filePath = record.path ?? (typeof record.previewPath === 'string' ? record.previewPath.replace(/\.preview\.html$/i, '.xlsx') : undefined)
@@ -430,8 +474,28 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
           setSavedNote({ kind: 'error', text: t('rollbackFailed', { message: error instanceof Error ? error.message : String(error) }) })
         }
       }
+      const firstSheet = value.sheets[0]!
+      let rows = 0
+      let cols = 0
+      let formulas = 0
+      for (const cell of Array.isArray(firstSheet.cells) ? firstSheet.cells : []) {
+        const address = parseCellId(cell.id)
+        if (address !== null) {
+          rows = Math.max(rows, address.row)
+          cols = Math.max(cols, address.col)
+        }
+        if (cell.formula !== undefined || cell.type === 'formula') formulas += 1
+      }
       return (
-        <div className="dshe">
+        <ToolCard
+          icon="▦"
+          title={tableTitle}
+          summary={t('tableSummary', { sheet: firstSheet.sheet, rows, cols, formulas })}
+          badge={value.sheets.length > 1 ? (
+            <span className="dshe-pill">{t('sheetCount', { count: value.sheets.length })}</span>
+          ) : undefined}
+          card={card}
+        >
           <SpreadsheetView
             key={dataVersion}
             sheets={displaySheets ?? value.sheets}
@@ -455,25 +519,50 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
               )}
             </div>
           )}
-        </div>
+        </ToolCard>
       )
     }
     if (typeof value.markdown === 'string') {
-      return <pre className="dshe dshe-fallback">{value.markdown}</pre>
+      return (
+        <ToolCard icon="▦" title={tableTitle} summary={t('rawResult')} card={card}>
+          <pre className="dshe-fallback">{value.markdown}</pre>
+        </ToolCard>
+      )
     }
   }
   if (DIFF_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
-    const diff = <DiffView data={parsed as DiffData} openFile={typeof openFile === 'function' ? (path) => openFile(path) : undefined} />
+    const diff = (
+      <DiffView
+        data={parsed as DiffData}
+        openFile={typeof openFile === 'function' ? (path) => openFile(path) : undefined}
+        card={card}
+      />
+    )
     return diff
   }
   if (toolName === 'excel_menu' && parsed !== null && typeof parsed === 'object') {
-    return <MenuView data={parsed as MenuData} useText={useText} />
+    return <MenuView data={parsed as MenuData} useText={useText} card={card} />
   }
   if (toolName === 'excel_insight' && parsed !== null && typeof parsed === 'object') {
-    return <InsightView data={parsed as InsightData} useText={useText} />
+    return <InsightView data={parsed as InsightData} useText={useText} card={card} />
   }
   if (FIND_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
-    return <FindView data={parsed as FindData} />
+    return <FindView data={parsed as FindData} card={card} />
+  }
+  if (PROFILE_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
+    return <ProfileView data={parsed as ProfileData} card={card} />
+  }
+  if (SEMANTIC_PROFILE_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
+    return <SemanticProfileView data={parsed as SemanticProfileData} card={card} />
+  }
+  if (VALIDATION_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
+    return <ValidationView data={parsed as ValidationData} card={card} />
+  }
+  if (TRACE_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
+    return <TraceView data={parsed as TraceData} card={card} />
+  }
+  if (WORKBOOK_DIFF_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
+    return <WorkbookDiffView data={parsed as WorkbookDiffData} card={card} />
   }
   if (SUMMARY_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
     const record = parsed as Record<string, unknown>
@@ -483,10 +572,14 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
     const counts = ['before', 'after']
       .filter((key) => record[key] && typeof record[key] === 'object')
       .map((key) => `${key}: ${JSON.stringify(record[key])}`)
-    const summary = <SummaryView lines={lines} counts={counts} />
+    const summary = <SummaryView lines={lines} counts={counts} card={card} />
     if (summary !== null) return summary
   }
-  return <pre className="dshe dshe-fallback">{text}</pre>
+  return (
+    <ToolCard icon="▤" title={t('rawResult')} summary={toolName} card={card}>
+      <pre className="dshe-fallback">{text}</pre>
+    </ToolCard>
+  )
 }
 
 /** Client plugin body: register the excel_* toolviews into the details column. */
@@ -518,7 +611,16 @@ export function apply(ctx: ClientContext): void {
     sheets.remove()
     views.remove()
   }, 'dsh-excel-chat: styles')
-  for (const tool of [...TABLE_TOOLS, ...SUMMARY_TOOLS, ...FIND_TOOLS]) {
+  for (const tool of [
+    ...TABLE_TOOLS,
+    ...SUMMARY_TOOLS,
+    ...FIND_TOOLS,
+    ...PROFILE_TOOLS,
+    ...SEMANTIC_PROFILE_TOOLS,
+    ...VALIDATION_TOOLS,
+    ...TRACE_TOOLS,
+    ...WORKBOOK_DIFF_TOOLS,
+  ]) {
     ctx.effect(
       () => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
         { name: 'tool.call.toolview', key: tool },

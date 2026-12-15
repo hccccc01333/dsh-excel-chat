@@ -6,10 +6,14 @@
  * supplied by the toolview so an example prompt or a repaired file can be
  * acted on with one click.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { t } from './locale.ts'
 
 export type UseText = (text: string) => void
+export interface ToolCardState {
+  expanded: boolean
+  toggle: () => void
+}
 
 export interface RepairLike {
   id?: unknown
@@ -25,34 +29,48 @@ export interface AnomalyLike {
   byKind?: unknown
 }
 
-/** Shared card frame: a small header that names the result and a body. */
-export function Panel({
-  eyebrow,
-  title,
+/**
+ * Shared compact card shell: one always-visible summary row that expands on
+ * click. The chat stays scannable while collapsed, and the expanded body caps
+ * its own height so one large result cannot take over the conversation.
+ */
+export function ToolCard({
   icon,
+  title,
+  summary,
   badge,
+  tone = 'accent',
+  card,
   children,
 }: {
-  eyebrow: string
-  title: string
   icon: string
+  title: string
+  summary?: string
   badge?: ReactNode
+  tone?: 'accent' | 'success' | 'warn' | 'error'
+  card: ToolCardState
   children: ReactNode
 }): ReactNode {
+  const bodyId = useId()
   return (
-    <div className="dshe dshe-panel">
-      <header className="dshe-panel__head">
-        <div className="dshe-panel__heading">
-          <span className="dshe-icon" aria-hidden="true">{icon}</span>
-          <div>
-            <span className="dshe-eyebrow">{eyebrow}</span>
-            <h3 className="dshe-panel__title">{title}</h3>
-          </div>
-        </div>
-        {badge !== undefined && <div className="dshe-flow">{badge}</div>}
-      </header>
-      <div className="dshe-panel__body">{children}</div>
-    </div>
+    <section className={`dshe dshe-panel dshe-card${card.expanded ? ' dshe-card--open' : ''}`}>
+      <button
+        type="button"
+        className="dshe-card__head"
+        aria-expanded={card.expanded}
+        aria-controls={bodyId}
+        onClick={card.toggle}
+      >
+        <span className={`dshe-icon dshe-card__icon dshe-card__icon--${tone}`} aria-hidden="true">{icon}</span>
+        <span className="dshe-card__title">{title}</span>
+        {summary !== undefined && summary !== '' && (
+          <span className="dshe-card__summary" title={summary}>{summary}</span>
+        )}
+        {badge !== undefined && <span className="dshe-card__badge">{badge}</span>}
+        <span className="dshe-card__chevron" aria-hidden="true">›</span>
+      </button>
+      {card.expanded && <div className="dshe-card__body" id={bodyId}>{children}</div>}
+    </section>
   )
 }
 
@@ -137,7 +155,7 @@ export interface MenuData {
 }
 
 /** Capability menu: numbered, scannable cards instead of a bare ordered list. */
-export function MenuView({ data, useText }: { data: MenuData; useText?: UseText }): ReactNode {
+export function MenuView({ data, useText, card }: { data: MenuData; useText?: UseText; card: ToolCardState }): ReactNode {
   const summary = typeof data.summary === 'string' ? data.summary : ''
   const note = typeof data.note === 'string' ? data.note : ''
   const items = (Array.isArray(data.suggestions) ? data.suggestions : [])
@@ -152,9 +170,13 @@ export function MenuView({ data, useText }: { data: MenuData; useText?: UseText 
     })
     .filter((item) => item.title !== '')
   return (
-    <Panel eyebrow={t('workbench')} title={t('能力清单')} icon="☆" badge={
-      <span className="dshe-pill dshe-pill--accent">{t('nActions', { count: items.length })}</span>
-    }>
+    <ToolCard
+      icon="☆"
+      title={t('能力清单')}
+      summary={splitLines(summary)[0] ?? t('menuSummary', { count: items.length })}
+      badge={<span className="dshe-pill dshe-pill--accent">{t('nActions', { count: items.length })}</span>}
+      card={card}
+    >
       <SheetLines lines={splitLines(summary)} />
       {items.length > 0 && (
         <ol className="dshe-menu">
@@ -172,7 +194,7 @@ export function MenuView({ data, useText }: { data: MenuData; useText?: UseText 
         </ol>
       )}
       {note !== '' && <p className="dshe-note">{note}</p>}
-    </Panel>
+    </ToolCard>
   )
 }
 
@@ -196,7 +218,7 @@ interface Finding {
 }
 
 /** Data insight: counts first, findings grouped by sheet, then next actions. */
-export function InsightView({ data, useText }: { data: InsightData; useText?: UseText }): ReactNode {
+export function InsightView({ data, useText, card }: { data: InsightData; useText?: UseText; card: ToolCardState }): ReactNode {
   const rawSheets = Array.isArray(data.sheets) ? data.sheets as Array<Record<string, unknown>> : []
   const groups = rawSheets.map((record) => {
     const list = Array.isArray(record.findings) ? record.findings as Array<Record<string, unknown>> : []
@@ -222,19 +244,17 @@ export function InsightView({ data, useText }: { data: InsightData; useText?: Us
     .map((value) => String(value))
     .filter((value) => value !== '')
 
+  const infos = all.length - alerts - warns
+  const findingsSummary = t('insightSummary', { alerts, warns, infos })
   return (
-    <Panel eyebrow={t('dataInsight')} title={t('insight')} icon="◈" badge={
-      <>
-        <span className={`dshe-pill ${alerts > 0 ? 'dshe-pill--error' : ''}`}>{alerts} {t('alerts')}</span>
-        <span className={`dshe-pill ${warns > 0 ? 'dshe-pill--warn' : ''}`}>{warns} {t('warns')}</span>
-      </>
-    }>
-      <dl className="dshe-stats">
-        <div className="dshe-stat"><dt>{t('sheets')}</dt><dd>{groups.length}</dd></div>
-        <div className="dshe-stat dshe-stat--error"><dt>{t('alerts')}</dt><dd>{alerts}</dd></div>
-        <div className="dshe-stat dshe-stat--warn"><dt>{t('warns')}</dt><dd>{warns}</dd></div>
-        <div className="dshe-stat"><dt>{t('infos')}</dt><dd>{all.length - alerts - warns}</dd></div>
-      </dl>
+    <ToolCard
+      icon="◈"
+      title={t('insight')}
+      summary={findingsSummary}
+      badge={<span className="dshe-pill">{t('sheetCount', { count: groups.length })}</span>}
+      tone={alerts > 0 ? 'warn' : 'accent'}
+      card={card}
+    >
       {groups.map((group) => (
         <details className="dshe-group" key={group.sheet} open>
           <summary>{t('findings', { sheet: group.sheet || t('sheets'), count: group.findings.length })}</summary>
@@ -279,7 +299,7 @@ export function InsightView({ data, useText }: { data: InsightData; useText?: Us
           </ul>
         </div>
       )}
-    </Panel>
+    </ToolCard>
   )
 }
 
@@ -300,7 +320,11 @@ export interface DiffData {
 }
 
 /** Formula health check + autofix: before → after, then a cell-level diff. */
-export function DiffView({ data, openFile }: { data: DiffData; openFile?: (path: string) => void }): ReactNode {
+export function DiffView({ data, openFile, card }: {
+  data: DiffData
+  openFile?: (path: string) => void
+  card: ToolCardState
+}): ReactNode {
   const before = (typeof data.before === 'object' && data.before !== null ? data.before : undefined) as AnomalyLike | undefined
   const after = (typeof data.after === 'object' && data.after !== null ? data.after : undefined) as AnomalyLike | undefined
   const beforeTotal = countOf(before, 'total')
@@ -334,8 +358,20 @@ export function DiffView({ data, openFile }: { data: DiffData; openFile?: (path:
     </>
   ) : undefined
 
+  const headline = beforeTotal !== null && afterTotal !== null
+    ? `${t('beforeAnomalies')} ${beforeTotal} → ${t('afterAnomalies')} ${afterTotal}`
+    : message.split(/\r?\n/)[0] ?? ''
   return (
-    <Panel eyebrow={t('formulaHealth')} title={t('autofix')} icon="✓" badge={badge}>
+    <ToolCard
+      icon="✓"
+      title={t('autofix')}
+      summary={message !== '' ? message.split(/\r?\n/)[0] : headline}
+      badge={badge ?? (healthScore !== null ? (
+        <span className="dshe-pill dshe-pill--accent">{t('healthScore', { score: healthScore })}</span>
+      ) : undefined)}
+      tone={clean ? 'success' : 'warn'}
+      card={card}
+    >
       {message !== '' && <p className="dshe-note" style={{ whiteSpace: 'pre-wrap' }}>{message}</p>}
       {beforeTotal !== null && afterTotal !== null && (
         <div className="dshe-flow">
@@ -381,7 +417,7 @@ export function DiffView({ data, openFile }: { data: DiffData; openFile?: (path:
           )}
         </div>
       ))}
-    </Panel>
+    </ToolCard>
   )
 }
 
@@ -406,7 +442,7 @@ interface FindMatchLike {
 }
 
 /** Workbook-wide find: compact match table with the counts up front. */
-export function FindView({ data }: { data: FindData }): ReactNode {
+export function FindView({ data, card }: { data: FindData; card: ToolCardState }): ReactNode {
   const matches = (Array.isArray(data.matches) ? data.matches : [])
     .map((entry) => entry as FindMatchLike)
     .map((entry) => ({
@@ -421,10 +457,16 @@ export function FindView({ data }: { data: FindData }): ReactNode {
   const sheets = typeof data.sheetsSearched === 'number' ? data.sheetsSearched : 0
   const cells = typeof data.cellsSearched === 'number' ? data.cellsSearched : 0
   const truncated = data.truncated === true
+  const query = typeof data.query === 'string' && data.query !== '' ? data.query : t('find')
   return (
-    <Panel eyebrow={t('find')} title={String(data.query ?? t('find'))} icon="⌕" badge={
-      <span className="dshe-pill dshe-pill--accent">{t('nMatches', { count: total })}</span>
-    }>
+    <ToolCard
+      icon="⌕"
+      title={t('find')}
+      summary={query}
+      badge={<span className="dshe-pill dshe-pill--accent">{t('nMatches', { count: total })}</span>}
+      tone="accent"
+      card={card}
+    >
       <dl className="dshe-stats">
         <div className="dshe-stat"><dt>{t('sheets')}</dt><dd>{sheets}</dd></div>
         <div className="dshe-stat"><dt>{t('cell')}</dt><dd>{cells}</dd></div>
@@ -460,25 +502,23 @@ export function FindView({ data }: { data: FindData }): ReactNode {
           </div>
         </>
       )}
-    </Panel>
+    </ToolCard>
   )
 }
 
 /** Structured summary for excel_operate / excel_task: no raw JSON dump. */
-export function SummaryView({ lines, counts }: { lines: string[]; counts: string[] }): ReactNode {
+export function SummaryView({ lines, counts, card }: {
+  lines: string[]
+  counts: string[]
+  card: ToolCardState
+}): ReactNode {
   if (lines.length === 0 && counts.length === 0) return null
+  const first = lines[0]
+  const summary = first === undefined
+    ? counts[0] ?? ''
+    : first.includes(':') ? first.slice(first.indexOf(':') + 1).trim() : first
   return (
-    <div className="dshe dshe-panel">
-      <header className="dshe-panel__head">
-        <div className="dshe-panel__heading">
-          <span className="dshe-icon" aria-hidden="true">▤</span>
-          <div>
-            <span className="dshe-eyebrow">{t('result')}</span>
-            <h3 className="dshe-panel__title">{t('result')}</h3>
-          </div>
-        </div>
-      </header>
-      <div className="dshe-panel__body">
+    <ToolCard icon="▤" title={t('result')} summary={summary} card={card}>
         {counts.length > 0 && (
           <dl className="dshe-stats">
             {counts.map((entry) => {
@@ -505,7 +545,551 @@ export function SummaryView({ lines, counts }: { lines: string[]; counts: string
             })}
           </dl>
         )}
+    </ToolCard>
+  )
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function asText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+const DTYPE_LABEL_KEYS: Record<string, string> = {
+  string: 'dtype_string',
+  number: 'dtype_number',
+  date: 'dtype_date',
+  boolean: 'dtype_boolean',
+  mixed: 'dtype_mixed',
+  empty: 'dtype_empty',
+}
+
+function dtypeLabel(value: unknown): string {
+  return t((typeof value === 'string' && DTYPE_LABEL_KEYS[value]) || 'dtype_unknown')
+}
+
+/** Dense per-column sample: numeric/date range first, otherwise top values. */
+function columnSample(column: Record<string, unknown>): string {
+  const min = column.min
+  const max = column.max
+  if (typeof min === 'number' || typeof max === 'number') {
+    return `${asText(min)} – ${asText(max)}`
+  }
+  const minDate = column.minDate
+  const maxDate = column.maxDate
+  if (typeof minDate === 'string' || typeof maxDate === 'string') {
+    return `${asText(minDate)} – ${asText(maxDate)}`
+  }
+  const top = Array.isArray(column.topValues)
+    ? column.topValues.map((entry) => asRecord(entry)?.value).filter((value) => value !== undefined)
+    : []
+  const samples = Array.isArray(column.samples) ? column.samples : []
+  return (top.length > 0 ? top : samples).slice(0, 3).map(asText).filter((value) => value !== '').join(' · ')
+}
+
+export interface ProfileData {
+  sheetCount?: unknown
+  pageSize?: unknown
+  sheets?: unknown
+}
+
+const PROFILE_COLUMN_LIMIT = 24
+
+/** Workbook structure: sheet dimensions and a scannable column profile table. */
+export function ProfileView({ data, card }: { data: ProfileData; card: ToolCardState }): ReactNode {
+  const sheets = (Array.isArray(data.sheets) ? data.sheets : [])
+    .map(asRecord)
+    .filter((sheet): sheet is Record<string, unknown> => sheet !== undefined)
+  const first = sheets[0]
+  const firstSummary = first === undefined
+    ? t('profileEmpty')
+    : t('profileSummary', {
+      sheet: asText(first.sheet),
+      rows: asNumber(first.rowCount),
+      cols: asNumber(first.columnCount),
+      formulas: asNumber(first.formulaCells),
+    })
+  const summary = firstSummary + (sheets.length > 1 ? ` · ${t('moreSheets', { count: sheets.length - 1 })}` : '')
+  return (
+    <ToolCard
+      icon="▦"
+      title={t('profile')}
+      summary={summary}
+      badge={sheets.length > 1 ? <span className="dshe-pill">{t('sheetCount', { count: sheets.length })}</span> : undefined}
+      card={card}
+    >
+      {sheets.length === 0 ? (
+        <p className="dshe-empty">{t('profileEmpty')}</p>
+      ) : sheets.map((sheet, sheetIndex) => {
+        const sheetName = asText(sheet.sheet)
+        const rows = asNumber(sheet.rowCount)
+        const cols = asNumber(sheet.columnCount)
+        const formulas = asNumber(sheet.formulaCells)
+        const headerRow = typeof sheet.headerRow === 'number' && sheet.headerRow > 0 ? sheet.headerRow : null
+        const columns = (Array.isArray(sheet.columns) ? sheet.columns : [])
+          .map(asRecord)
+          .filter((column): column is Record<string, unknown> => column !== undefined)
+        const shown = columns.slice(0, PROFILE_COLUMN_LIMIT)
+        const meta = headerRow !== null
+          ? t('profileSheetMeta', { rows, cols, row: headerRow, formulas })
+          : t('profileSheetMetaNoHeader', { rows, cols, formulas })
+        return (
+          <section className="dshe-section" key={`${sheetName}-${sheetIndex}`}>
+            <div className="dshe-section__head">
+              <strong className="dshe-section__title">{sheetName}</strong>
+              <span className="dshe-note">{meta}</span>
+            </div>
+            {shown.length === 0 ? (
+              <p className="dshe-empty">{t('profileNoColumns')}</p>
+            ) : (
+              <div className="dshe-table-wrap" role="region" aria-label={sheetName} tabIndex={0}>
+                <table className="dshe-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('profileCol')}</th>
+                      <th scope="col">{t('profileHeader')}</th>
+                      <th scope="col">{t('profileType')}</th>
+                      <th scope="col">{t('profileNonEmpty')}</th>
+                      <th scope="col">{t('profileMissing')}</th>
+                      <th scope="col">{t('profileUnique')}</th>
+                      <th scope="col">{t('profileSample')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((column, index) => {
+                      const header = asText(column.header)
+                      const sample = columnSample(column)
+                      return (
+                        <tr key={`${asText(column.column)}-${index}`}>
+                          <th scope="row"><code className="dshe-code">{asText(column.column)}</code></th>
+                          <td>{header === '' ? '—' : header}</td>
+                          <td>{dtypeLabel(column.dtype)}</td>
+                          <td>{asNumber(column.nonEmpty)}</td>
+                          <td>{asNumber(column.missing)}</td>
+                          <td>{asNumber(column.unique)}{column.uniqueCapped === true ? '+' : ''}</td>
+                          <td>{sample === '' ? '—' : sample}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {columns.length > PROFILE_COLUMN_LIMIT && (
+              <p className="dshe-note">{t('profileMoreColumns', { count: columns.length - PROFILE_COLUMN_LIMIT })}</p>
+            )}
+          </section>
+        )
+      })}
+    </ToolCard>
+  )
+}
+
+export interface SemanticProfileData {
+  sheets?: unknown
+  joinKeys?: unknown
+  summary?: unknown
+}
+
+const ROLE_LABEL_KEYS: Record<string, string> = {
+  time: 'roleTime',
+  dimension: 'roleDimension',
+  measure: 'roleMeasure',
+  id: 'roleId',
+  unknown: 'roleUnknown',
+}
+
+function roleLabel(value: unknown): string {
+  return t((typeof value === 'string' && ROLE_LABEL_KEYS[value]) || 'roleUnknown')
+}
+
+/** Semantic layer: role chips per column, grain, derived metrics and join keys. */
+export function SemanticProfileView({ data, card }: { data: SemanticProfileData; card: ToolCardState }): ReactNode {
+  const sheets = (Array.isArray(data.sheets) ? data.sheets : [])
+    .map(asRecord)
+    .filter((sheet): sheet is Record<string, unknown> => sheet !== undefined)
+  const joinKeys = Array.isArray(data.joinKeys) ? data.joinKeys.map(asRecord).filter((key): key is Record<string, unknown> => key !== undefined) : []
+  const first = sheets[0]
+  let summary = ''
+  if (first !== undefined) {
+    const columns = (Array.isArray(first.columns) ? first.columns : []).map(asRecord).filter(Boolean)
+    const measures = columns.filter((column) => column?.role === 'measure').length
+    summary = t('semanticSummary', {
+      sheet: asText(first.sheet),
+      grain: asText(first.grain) || '—',
+      measures,
+    })
+  } else if (typeof data.summary === 'string' && data.summary.trim() !== '') {
+    summary = data.summary.trim().split(/\r?\n/)[0] ?? ''
+  } else {
+    summary = t('semanticEmpty')
+  }
+  return (
+    <ToolCard
+      icon="◎"
+      title={t('semanticProfile')}
+      summary={summary}
+      badge={sheets.length > 1 ? <span className="dshe-pill">{t('sheetCount', { count: sheets.length })}</span> : undefined}
+      card={card}
+    >
+      {sheets.length === 0 ? (
+        <p className="dshe-empty">{t('semanticEmpty')}</p>
+      ) : sheets.map((sheet, index) => {
+        const sheetName = asText(sheet.sheet)
+        const columns = (Array.isArray(sheet.columns) ? sheet.columns : [])
+          .map(asRecord)
+          .filter((column): column is Record<string, unknown> => column !== undefined)
+        const derived = (Array.isArray(sheet.derivedMetrics) ? sheet.derivedMetrics : []).map(asText).filter((line) => line !== '')
+        return (
+          <section className="dshe-section" key={`${sheetName}-${index}`}>
+            <div className="dshe-section__head">
+              <strong className="dshe-section__title">{sheetName}</strong>
+              <span className="dshe-note">{t('grainLabel')}: {asText(sheet.grain) || '—'}</span>
+            </div>
+            <ul className="dshe-roles">
+              {columns.map((column, columnIndex) => {
+                const role = typeof column.role === 'string' ? column.role : 'unknown'
+                const header = asText(column.header)
+                return (
+                  <li className={`dshe-role dshe-role--${role}`} key={`${asText(column.column)}-${columnIndex}`}>
+                    <span className="dshe-role__badge">{roleLabel(role)}</span>
+                    <span className="dshe-role__name">{header === '' ? asText(column.column) : header}</span>
+                    <span className="dshe-role__meta">{asText(column.column)} · {dtypeLabel(column.dtype)}</span>
+                  </li>
+                )
+              })}
+            </ul>
+            {derived.length > 0 && (
+              <div className="dshe-derived">
+                <span className="dshe-note">{t('derivedMetrics')}</span>
+                <ul className="dshe-steps">
+                  {derived.slice(0, 5).map((line, lineIndex) => <li key={`${line}-${lineIndex}`}>{line}</li>)}
+                </ul>
+              </div>
+            )}
+          </section>
+        )
+      })}
+      <div className="dshe-derived">
+        <span className="dshe-note">{t('joinKeys')}</span>
+        {joinKeys.length === 0 ? (
+          <p className="dshe-empty">{t('noJoinKeys')}</p>
+        ) : (
+          <ul className="dshe-roles">
+            {joinKeys.map((join, index) => (
+              <li className="dshe-join-key" key={`${asText(join.left)}-${asText(join.key)}-${index}`}>
+                <code className="dshe-code">{asText(join.left)}.{asText(join.key)} → {asText(join.right)}.{asText(join.key)}</code>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-    </div>
+    </ToolCard>
+  )
+}
+
+export interface ValidationData {
+  cellCount?: unknown
+  formulaCount?: unknown
+  dependencyGraph?: unknown
+  columns?: unknown
+  anomalies?: unknown
+  errors?: unknown
+}
+
+const ANOMALY_LIMIT = 30
+
+/** Formula health scan: anomalies and errors first, with formulas summarized. */
+export function ValidationView({ data, card }: { data: ValidationData; card: ToolCardState }): ReactNode {
+  const anomalies = (Array.isArray(data.anomalies) ? data.anomalies : [])
+    .map(asRecord)
+    .filter((entry): entry is Record<string, unknown> => entry !== undefined)
+  const errors = (Array.isArray(data.errors) ? data.errors : [])
+    .map(asRecord)
+    .filter((entry): entry is Record<string, unknown> => entry !== undefined)
+  const graph = asRecord(data.dependencyGraph)
+  const cycles = Array.isArray(graph?.cycles) ? graph.cycles.filter((cycle) => Array.isArray(cycle) && cycle.length > 0) : []
+  const formulaCount = asNumber(data.formulaCount)
+  const errorCount = errors.length
+  const tone = errorCount > 0 ? 'error' : anomalies.length > 0 ? 'warn' : 'success'
+  const icon = errorCount > 0 ? '✕' : anomalies.length > 0 ? '▲' : '✓'
+  const summary = errorCount > 0
+    ? t('formulaErrorsSummary', { errors: errorCount, anomalies: anomalies.length })
+    : anomalies.length > 0
+      ? t('formulaAnomaliesSummary', { count: anomalies.length })
+      : t('noFormulaAnomalies')
+  const shownAnomalies = anomalies.slice(0, ANOMALY_LIMIT)
+  return (
+    <ToolCard
+      icon={icon}
+      title={t('formulaHealth')}
+      summary={summary}
+      badge={<span className="dshe-pill">{t('formulaCountBadge', { count: formulaCount })}</span>}
+      tone={tone}
+      card={card}
+    >
+      {errors.length > 0 && (
+        <ul className="dshe-issues">
+          {errors.slice(0, 10).map((error, index) => (
+            <li className="dshe-issue dshe-issue--error" key={`${asText(error.id)}-${index}`}>
+              <code className="dshe-code">{asText(error.id)}</code>
+              <span>{asText(error.message)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {cycles.length > 0 && (
+        <p className="dshe-status dshe-status--warn" role="status">⟳ {t('cyclesFound', { count: cycles.length })}</p>
+      )}
+      {shownAnomalies.length > 0 && (
+        <div className="dshe-table-wrap" role="region" aria-label={t('formulaHealth')} tabIndex={0}>
+          <table className="dshe-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('cell')}</th>
+                <th scope="col">{t('result')}</th>
+                <th scope="col">{t('expectedActual')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shownAnomalies.map((anomaly, index) => {
+                const expected = asText(anomaly.expected)
+                const actual = asText(anomaly.actual)
+                return (
+                  <tr key={`${asText(anomaly.cell)}-${index}`}>
+                    <th scope="row">
+                      <code className="dshe-code">{asText(anomaly.cell)}</code>
+                      {typeof anomaly.kind === 'string' && anomaly.kind !== '' && (
+                        <span className="dshe-kind">{anomaly.kind}</span>
+                      )}
+                    </th>
+                    <td>{asText(anomaly.message)}</td>
+                    <td>
+                      {expected === '' && actual === ''
+                        ? '—'
+                        : <>{expected === '' ? '—' : expected} → {actual === '' ? '—' : actual}</>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {anomalies.length > ANOMALY_LIMIT && (
+        <p className="dshe-note">{t('moreAnomalies', { count: anomalies.length - ANOMALY_LIMIT })}</p>
+      )}
+      {errors.length === 0 && anomalies.length === 0 && cycles.length === 0 && (
+        <p className="dshe-empty">{t('noFormulaAnomalies')}</p>
+      )}
+    </ToolCard>
+  )
+}
+
+export interface TraceData {
+  cell?: unknown
+  formula?: unknown
+  direction?: unknown
+  depth?: unknown
+  cycles?: unknown
+  precedents?: unknown
+  precedentsTruncated?: unknown
+  dependents?: unknown
+  dependentsTruncated?: unknown
+}
+
+interface TraceStepShape {
+  cell: string
+  depth: string
+  value: string
+}
+
+const TRACE_LIMIT = 40
+
+function traceSteps(value: unknown): TraceStepShape[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value.map((entry) => {
+    const step = asRecord(entry)
+    return {
+      cell: asText(step?.cell),
+      depth: asText(step?.depth),
+      value: asText(step?.value),
+    }
+  })
+}
+
+function TraceSection({ title, steps, truncated, empty }: {
+  title: string
+  steps: TraceStepShape[] | undefined
+  truncated: boolean
+  empty: string
+}): ReactNode {
+  if (steps === undefined) return null
+  const shown = steps.slice(0, TRACE_LIMIT)
+  return (
+    <section className="dshe-section">
+      <div className="dshe-section__head">
+        <strong className="dshe-section__title">{title}</strong>
+        <span className="dshe-pill">{steps.length}</span>
+        {truncated && <span className="dshe-pill dshe-pill--warn">{t('traceDepthTruncated')}</span>}
+      </div>
+      {steps.length === 0 ? (
+        <p className="dshe-empty">{empty}</p>
+      ) : (
+        <>
+          {steps.length > TRACE_LIMIT && (
+            <p className="dshe-note">{t('traceTruncated', { count: shown.length, total: steps.length })}</p>
+          )}
+          <ul className="dshe-trace-list">
+            {shown.map((step, index) => (
+              <li className="dshe-trace-row" key={`${step.cell}-${step.depth}-${index}`}>
+                <code className="dshe-code">{step.cell}</code>
+                <span className="dshe-pill">{t('traceDepth', { depth: step.depth })}</span>
+                <span className="dshe-trace-value">{step.value === '' ? '—' : step.value}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Dependency trace: origin formula, cycle warning, then upstream/downstream hops. */
+export function TraceView({ data, card }: { data: TraceData; card: ToolCardState }): ReactNode {
+  const cell = asText(data.cell) || '?'
+  const formula = asText(data.formula)
+  const precedents = traceSteps(data.precedents)
+  const dependents = traceSteps(data.dependents)
+  const cycles = Array.isArray(data.cycles) ? data.cycles.filter((cycle) => Array.isArray(cycle) && cycle.length > 0) : []
+  const up = precedents === undefined ? '—' : String(precedents.length)
+  const down = dependents === undefined ? '—' : String(dependents.length)
+  return (
+    <ToolCard
+      icon="⇄"
+      title={t('dependencyTrace')}
+      summary={t('traceSummary', { cell, up, down })}
+      badge={cycles.length > 0 ? (
+        <span className="dshe-pill dshe-pill--warn">{t('cyclesFound', { count: cycles.length })}</span>
+      ) : undefined}
+      tone={cycles.length > 0 ? 'warn' : 'accent'}
+      card={card}
+    >
+      <div className="dshe-trace-origin">
+        <span className="dshe-note">{t('originCell')}</span>
+        <code className="dshe-code">{cell}</code>
+        {formula !== '' && <code className="dshe-trace-formula">{formula}</code>}
+      </div>
+      {cycles.length > 0 && (
+        <p className="dshe-status dshe-status--warn" role="status">⟳ {t('cyclesFound', { count: cycles.length })}</p>
+      )}
+      <TraceSection
+        title={t('precedents')}
+        steps={precedents}
+        truncated={data.precedentsTruncated === true}
+        empty={t('noPrecedents')}
+      />
+      <TraceSection
+        title={t('dependents')}
+        steps={dependents}
+        truncated={data.dependentsTruncated === true}
+        empty={t('noDependents')}
+      />
+    </ToolCard>
+  )
+}
+
+export interface WorkbookDiffData {
+  entries?: unknown
+}
+
+interface WorkbookDiffEntry {
+  id: string
+  kind: 'added' | 'removed' | 'changed'
+  oldValue: string
+  newValue: string
+}
+
+const DIFF_ROW_LIMIT = 100
+
+/** Workbook diff: added/removed/changed counts plus a compact cell diff table. */
+export function WorkbookDiffView({ data, card }: { data: WorkbookDiffData; card: ToolCardState }): ReactNode {
+  const entries: WorkbookDiffEntry[] = (Array.isArray(data.entries) ? data.entries : [])
+    .map(asRecord)
+    .filter((entry): entry is Record<string, unknown> => entry !== undefined)
+    .map((entry) => {
+      const kind = entry.kind === 'added' || entry.kind === 'removed' || entry.kind === 'changed'
+        ? entry.kind
+        : 'changed'
+      return {
+        id: asText(entry.id),
+        kind,
+        oldValue: asText(entry.oldValue),
+        newValue: asText(entry.newValue),
+      }
+    })
+  const added = entries.filter((entry) => entry.kind === 'added').length
+  const removed = entries.filter((entry) => entry.kind === 'removed').length
+  const changed = entries.filter((entry) => entry.kind === 'changed').length
+  const summary = entries.length === 0
+    ? t('diffSame')
+    : t('diffSummary', { added, removed, changed })
+  const shown = entries.slice(0, DIFF_ROW_LIMIT)
+  const kindLabel = (kind: WorkbookDiffEntry['kind']): string =>
+    kind === 'added' ? t('kindAdded') : kind === 'removed' ? t('kindRemoved') : t('kindChanged')
+  return (
+    <ToolCard
+      icon={entries.length === 0 ? '✓' : '≠'}
+      title={t('workbookDiff')}
+      summary={summary}
+      badge={<span className="dshe-pill">{t('nDiffs', { count: entries.length })}</span>}
+      tone={entries.length === 0 ? 'success' : 'warn'}
+      card={card}
+    >
+      {entries.length === 0 ? (
+        <p className="dshe-empty">{t('workbookDiffEmpty')}</p>
+      ) : (
+        <>
+          {entries.length > DIFF_ROW_LIMIT && (
+            <p className="dshe-note">{t('moreDiffs', { count: shown.length, total: entries.length })}</p>
+          )}
+          <div className="dshe-table-wrap" role="region" aria-label={t('workbookDiff')} tabIndex={0}>
+            <table className="dshe-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('cell')}</th>
+                  <th scope="col">{t('diffKind')}</th>
+                  <th scope="col">{t('before')}</th>
+                  <th scope="col">{t('after')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((entry, index) => (
+                  <tr key={`${entry.id}-${entry.kind}-${index}`}>
+                    <th scope="row"><code className="dshe-code">{entry.id}</code></th>
+                    <td><span className={`dshe-pill${entry.kind === 'added' ? ' dshe-pill--success' : entry.kind === 'removed' ? ' dshe-pill--error' : ''}`}>{kindLabel(entry.kind)}</span></td>
+                    <td>{entry.oldValue === '' ? '—' : <code className="dshe-old">{entry.oldValue}</code>}</td>
+                    <td>{entry.newValue === '' ? '—' : <code className="dshe-new">{entry.newValue}</code>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </ToolCard>
   )
 }

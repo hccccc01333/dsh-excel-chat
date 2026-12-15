@@ -8876,6 +8876,70 @@ window.__ModuleLoader__.load({
   overflow: hidden;
 }
 
+.dshe-card { display: block; }
+.dshe-card__head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 34px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  background: var(--dshe-bg-subtle);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.dshe-card__head:hover {
+  background: color-mix(in oklab, var(--dshe-bg-subtle) 86%, var(--dshe-accent) 6%);
+}
+.dshe-card__icon { inline-size: 22px; block-size: 22px; font-size: 12px; }
+.dshe-card__icon--success {
+  background: color-mix(in oklab, var(--dshe-success) 14%, transparent);
+  color: var(--dshe-success);
+}
+.dshe-card__icon--warn {
+  background: color-mix(in oklab, var(--dshe-warn) 14%, transparent);
+  color: var(--dshe-warn);
+}
+.dshe-card__icon--error {
+  background: color-mix(in oklab, var(--dshe-error) 14%, transparent);
+  color: var(--dshe-error);
+}
+.dshe-card__title {
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.dshe-card__summary {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--dshe-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshe-card__badge { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.dshe-card__chevron { flex: none; color: var(--dshe-muted); font-size: 16px; line-height: 1; }
+.dshe-card--open .dshe-card__chevron { transform: rotate(90deg); }
+.dshe-card__body {
+  display: grid;
+  gap: 8px;
+  max-block-size: min(420px, 68vh);
+  padding: 10px 12px;
+  border-block-start: 1px solid var(--dshe-border);
+  background: var(--dshe-bg);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dshe-card__body > :first-child { margin-block-start: 0; }
+.dshe-card__body > :last-child { margin-block-end: 0; }
+
 .dshe-panel__head {
   display: flex;
   align-items: center;
@@ -9177,7 +9241,7 @@ window.__ModuleLoader__.load({
   min-block-size: 300px;
   background: var(--dshe-bg);
 }
-.dshe-grid-frame--inline { min-block-size: 560px; }
+.dshe-grid-frame--inline { min-block-size: 320px; }
 .dshe-overlay {
   position: fixed;
   inset: 0;
@@ -9190,23 +9254,91 @@ window.__ModuleLoader__.load({
 }
 .dshe-overlay .dshe-grid-frame { min-block-size: 0; }
 
+.dshe-section { display: grid; gap: 6px; }
+.dshe-section + .dshe-section {
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--dshe-border);
+}
+.dshe-section__head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-inline-size: 0; }
+.dshe-section__title { font-size: 12px; font-weight: 650; }
+.dshe-roles { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.dshe-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-inline-size: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 6px;
+  background: var(--dshe-bg-subtle);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.dshe-role__badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--dshe-muted) 14%, transparent);
+  color: var(--dshe-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.dshe-role--time .dshe-role__badge,
+.dshe-role--dimension .dshe-role__badge {
+  background: color-mix(in oklab, var(--dshe-accent) 14%, transparent);
+  color: var(--dshe-accent);
+}
+.dshe-role--measure .dshe-role__badge {
+  background: color-mix(in oklab, var(--dshe-success) 14%, transparent);
+  color: var(--dshe-success);
+}
+.dshe-role--id .dshe-role__badge {
+  background: color-mix(in oklab, var(--dshe-warn) 14%, transparent);
+  color: var(--dshe-warn);
+}
+.dshe-role__name { font-weight: 650; overflow-wrap: anywhere; }
+.dshe-role__meta { color: var(--dshe-muted); white-space: nowrap; }
+.dshe-derived { display: grid; gap: 4px; }
+.dshe-join-key { max-inline-size: 100%; overflow-wrap: anywhere; }
+.dshe-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 12px; }
+.dshe-issue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.dshe-issue--error { color: var(--dshe-error); }
+.dshe-trace-origin { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.dshe-trace-formula { color: var(--dshe-success); font-size: 11px; overflow-wrap: anywhere; }
+.dshe-trace-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.dshe-trace-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.2fr);
+  gap: 6px;
+  align-items: baseline;
+  padding-block-end: 4px;
+  border-block-end: 1px dashed var(--dshe-border);
+  font-size: 11px;
+}
+.dshe-trace-row:last-child { border-block-end: 0; padding-block-end: 0; }
+.dshe-trace-value { color: var(--dshe-muted); overflow-wrap: anywhere; }
+
 @container (max-width: 520px) {
   .dshe-menu__item { grid-template-columns: 22px minmax(0, 1fr); }
   .dshe-menu__item > .dshe-use { grid-column: 2; justify-self: start; }
   .dshe-panel__head { flex-wrap: wrap; }
+  .dshe-card__body { padding: 8px 9px; }
+  .dshe-trace-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .dshe-trace-value { grid-column: 1 / -1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .dshe-btn { transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }
   .dshe-use__tip { transition: opacity .15s ease; }
+  .dshe-card__chevron { transition: transform .15s ease; }
 }
 
 @media (forced-colors: active) {
   .dshe-panel, .dshe-sheet, .dshe-menu__item, .dshe-stat, .dshe-group,
-  .dshe-action, .dshe-table-wrap, .dshe-status, .dshe-grid-frame {
+  .dshe-action, .dshe-table-wrap, .dshe-status, .dshe-grid-frame, .dshe-role {
     border-color: CanvasText;
   }
-  .dshe-code, .dshe-old, .dshe-new, .dshe-sev, .dshe-pill { color: CanvasText; }
+  .dshe-code, .dshe-old, .dshe-new, .dshe-sev, .dshe-pill, .dshe-role__badge,
+  .dshe-trace-formula, .dshe-card__chevron, .dshe-card__summary { color: CanvasText; }
   .dshe-old { text-decoration: line-through; }
 }
 `;
@@ -9288,7 +9420,74 @@ window.__ModuleLoader__.load({
 				"valueCol": "值",
 				"formulaCol": "公式",
 				"matchedCol": "命中",
-				"noMatches": "没有找到匹配项"
+				"noMatches": "没有找到匹配项",
+				"excelRead": "Excel 读取",
+				"excelPreview": "Excel 预览",
+				"tableSummary": "{sheet} · {rows} 行 × {cols} 列 · {formulas} 个公式",
+				"rawResult": "文本结果",
+				"menuSummary": "{count} 项可执行",
+				"insightSummary": "{alerts} 重点 · {warns} 提醒 · {infos} 信息",
+				"profile": "结构画像",
+				"profileEmpty": "没有可展示的表结构",
+				"profileSummary": "{sheet} · {rows} 行 × {cols} 列 · {formulas} 个公式",
+				"moreSheets": "另有 {count} 个工作表",
+				"profileSheetMeta": "{rows} 行 × {cols} 列 · 表头第 {row} 行 · {formulas} 个公式",
+				"profileSheetMetaNoHeader": "{rows} 行 × {cols} 列 · 未识别表头 · {formulas} 个公式",
+				"profileNoColumns": "没有可展示的列",
+				"profileCol": "列",
+				"profileHeader": "表头",
+				"profileType": "类型",
+				"profileNonEmpty": "非空",
+				"profileMissing": "缺失",
+				"profileUnique": "唯一",
+				"profileSample": "范围 / 样例",
+				"profileMoreColumns": "另有 {count} 列未显示",
+				"dtype_string": "文本",
+				"dtype_number": "数字",
+				"dtype_date": "日期",
+				"dtype_boolean": "布尔",
+				"dtype_mixed": "混合",
+				"dtype_empty": "空",
+				"dtype_unknown": "未知",
+				"semanticProfile": "语义画像",
+				"semanticSummary": "{sheet} · 粒度 {grain} · {measures} 指标",
+				"semanticEmpty": "没有可展示的语义画像",
+				"grainLabel": "粒度",
+				"derivedMetrics": "派生指标",
+				"joinKeys": "关联键",
+				"noJoinKeys": "未发现跨表关联键",
+				"roleTime": "时间",
+				"roleDimension": "维度",
+				"roleMeasure": "指标",
+				"roleId": "标识",
+				"roleUnknown": "未分类",
+				"formulaErrorsSummary": "{errors} 个错误 · {anomalies} 处异常",
+				"formulaAnomaliesSummary": "{count} 处异常",
+				"noFormulaAnomalies": "未发现公式异常",
+				"formulaCountBadge": "{count} 个公式",
+				"cyclesFound": "{count} 处循环引用",
+				"expectedActual": "期望 → 实际",
+				"moreAnomalies": "另有 {count} 条异常未显示",
+				"dependencyTrace": "依赖追踪",
+				"traceSummary": "{cell} · 上游 {up} · 下游 {down}",
+				"traceDepth": "第 {depth} 层",
+				"traceDepthTruncated": "已到深度上限",
+				"traceTruncated": "仅显示前 {count} 个节点（共 {total} 个）",
+				"precedents": "引用（上游）",
+				"dependents": "被引用（下游）",
+				"noPrecedents": "没有上游引用",
+				"noDependents": "没有下游引用",
+				"originCell": "起点单元格",
+				"workbookDiff": "工作簿对比",
+				"diffSame": "内容一致",
+				"diffSummary": "+{added} 新增 · -{removed} 删除 · ~{changed} 修改",
+				"nDiffs": "{count} 处差异",
+				"kindAdded": "新增",
+				"kindRemoved": "删除",
+				"kindChanged": "修改",
+				"diffKind": "变更",
+				"moreDiffs": "仅显示前 {count} 条（共 {total} 条）",
+				"workbookDiffEmpty": "两个工作簿的单元格内容完全一致"
 			},
 			en: {
 				"能力清单": "Capability menu",
@@ -9349,7 +9548,74 @@ window.__ModuleLoader__.load({
 				"valueCol": "Value",
 				"formulaCol": "Formula",
 				"matchedCol": "Match",
-				"noMatches": "No matches found"
+				"noMatches": "No matches found",
+				"excelRead": "Excel read",
+				"excelPreview": "Excel preview",
+				"tableSummary": "{sheet} · {rows} rows × {cols} columns · {formulas} formulas",
+				"rawResult": "Text result",
+				"menuSummary": "{count} actions",
+				"insightSummary": "{alerts} critical · {warns} warnings · {infos} info",
+				"profile": "Structure profile",
+				"profileEmpty": "No sheet structure to show",
+				"profileSummary": "{sheet} · {rows} rows × {cols} columns · {formulas} formulas",
+				"moreSheets": "{count} more sheets",
+				"profileSheetMeta": "{rows} rows × {cols} columns · header row {row} · {formulas} formulas",
+				"profileSheetMetaNoHeader": "{rows} rows × {cols} columns · no header row detected · {formulas} formulas",
+				"profileNoColumns": "No columns to show",
+				"profileCol": "Col",
+				"profileHeader": "Header",
+				"profileType": "Type",
+				"profileNonEmpty": "Non-empty",
+				"profileMissing": "Missing",
+				"profileUnique": "Unique",
+				"profileSample": "Range / sample",
+				"profileMoreColumns": "{count} more columns not shown",
+				"dtype_string": "Text",
+				"dtype_number": "Number",
+				"dtype_date": "Date",
+				"dtype_boolean": "Boolean",
+				"dtype_mixed": "Mixed",
+				"dtype_empty": "Empty",
+				"dtype_unknown": "Unknown",
+				"semanticProfile": "Semantic profile",
+				"semanticSummary": "{sheet} · grain {grain} · {measures} measures",
+				"semanticEmpty": "No semantic profile to show",
+				"grainLabel": "Grain",
+				"derivedMetrics": "Derived metrics",
+				"joinKeys": "Join keys",
+				"noJoinKeys": "No cross-sheet join keys",
+				"roleTime": "Time",
+				"roleDimension": "Dimension",
+				"roleMeasure": "Measure",
+				"roleId": "ID",
+				"roleUnknown": "Unknown",
+				"formulaErrorsSummary": "{errors} errors · {anomalies} anomalies",
+				"formulaAnomaliesSummary": "{count} anomalies",
+				"noFormulaAnomalies": "No formula anomalies",
+				"formulaCountBadge": "{count} formulas",
+				"cyclesFound": "{count} circular references",
+				"expectedActual": "Expected → actual",
+				"moreAnomalies": "{count} more anomalies not shown",
+				"dependencyTrace": "Dependency trace",
+				"traceSummary": "{cell} · up {up} · down {down}",
+				"traceDepth": "depth {depth}",
+				"traceDepthTruncated": "Depth limit reached",
+				"traceTruncated": "Showing first {count} of {total} nodes",
+				"precedents": "Precedents",
+				"dependents": "Dependents",
+				"noPrecedents": "No precedents",
+				"noDependents": "No dependents",
+				"originCell": "Origin cell",
+				"workbookDiff": "Workbook diff",
+				"diffSame": "No differences",
+				"diffSummary": "+{added} added · -{removed} removed · ~{changed} changed",
+				"nDiffs": "{count} differences",
+				"kindAdded": "Added",
+				"kindRemoved": "Removed",
+				"kindChanged": "Changed",
+				"diffKind": "Change",
+				"moreDiffs": "Showing first {count} of {total}",
+				"workbookDiffEmpty": "Cell content is identical in both workbooks"
 			}
 		};
 		// src/client/components.tsx
@@ -9361,31 +9627,49 @@ window.__ModuleLoader__.load({
 		* supplied by the toolview so an example prompt or a repaired file can be
 		* acted on with one click.
 		*/
-		/** Shared card frame: a small header that names the result and a body. */
-		function Panel({ eyebrow, title, icon, badge, children }) {
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: "dshe dshe-panel",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
-					className: "dshe-panel__head",
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: "dshe-panel__heading",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "dshe-icon",
+		/**
+		* Shared compact card shell: one always-visible summary row that expands on
+		* click. The chat stays scannable while collapsed, and the expanded body caps
+		* its own height so one large result cannot take over the conversation.
+		*/
+		function ToolCard({ icon, title, summary, badge, tone = "accent", card, children }) {
+			const bodyId = (0, react.useId)();
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: `dshe dshe-panel dshe-card${card.expanded ? " dshe-card--open" : ""}`,
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+					type: "button",
+					className: "dshe-card__head",
+					"aria-expanded": card.expanded,
+					"aria-controls": bodyId,
+					onClick: card.toggle,
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: `dshe-icon dshe-card__icon dshe-card__icon--${tone}`,
 							"aria-hidden": "true",
 							children: icon
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "dshe-eyebrow",
-							children: eyebrow
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
-							className: "dshe-panel__title",
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-card__title",
 							children: title
-						})] })]
-					}), badge !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						className: "dshe-flow",
-						children: badge
-					})]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-					className: "dshe-panel__body",
+						}),
+						summary !== void 0 && summary !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-card__summary",
+							title: summary,
+							children: summary
+						}),
+						badge !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-card__badge",
+							children: badge
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-card__chevron",
+							"aria-hidden": "true",
+							children: "›"
+						})
+					]
+				}), card.expanded && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					className: "dshe-card__body",
+					id: bodyId,
 					children
 				})]
 			});
@@ -9457,7 +9741,7 @@ window.__ModuleLoader__.load({
 			return value.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
 		}
 		/** Capability menu: numbered, scannable cards instead of a bare ordered list. */
-		function MenuView({ data, useText }) {
+		function MenuView({ data, useText, card }) {
 			const summary = typeof data.summary === "string" ? data.summary : "";
 			const note = typeof data.note === "string" ? data.note : "";
 			const items = (Array.isArray(data.suggestions) ? data.suggestions : []).map((entry, index) => {
@@ -9469,14 +9753,15 @@ window.__ModuleLoader__.load({
 					example: String(record.example ?? "")
 				};
 			}).filter((item) => item.title !== "");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
-				eyebrow: t("workbench"),
-				title: t("能力清单"),
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
 				icon: "☆",
+				title: t("能力清单"),
+				summary: splitLines(summary)[0] ?? t("menuSummary", { count: items.length }),
 				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "dshe-pill dshe-pill--accent",
 					children: t("nActions", { count: items.length })
 				}),
+				card,
 				children: [
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetLines, { lines: splitLines(summary) }),
 					items.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ol", {
@@ -9535,7 +9820,7 @@ window.__ModuleLoader__.load({
 			}
 		};
 		/** Data insight: counts first, findings grouped by sheet, then next actions. */
-		function InsightView({ data, useText }) {
+		function InsightView({ data, useText, card }) {
 			const groups = (Array.isArray(data.sheets) ? data.sheets : []).map((record) => {
 				const findings = (Array.isArray(record.findings) ? record.findings : []).map((finding) => ({
 					severity: typeof finding.severity === "string" ? finding.severity : "info",
@@ -9560,109 +9845,81 @@ window.__ModuleLoader__.load({
 				};
 			}).filter((action) => action.label !== "" && action.prompt !== "");
 			const suggestionList = actions.length > 0 ? [] : (Array.isArray(data.suggestions) ? data.suggestions : []).map((value) => String(value)).filter((value) => value !== "");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
-				eyebrow: t("dataInsight"),
-				title: t("insight"),
+			const findingsSummary = t("insightSummary", {
+				alerts,
+				warns,
+				infos: all.length - alerts - warns
+			});
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
 				icon: "◈",
-				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-					className: `dshe-pill ${alerts > 0 ? "dshe-pill--error" : ""}`,
+				title: t("insight"),
+				summary: findingsSummary,
+				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill",
+					children: t("sheetCount", { count: groups.length })
+				}),
+				tone: alerts > 0 ? "warn" : "accent",
+				card,
+				children: [groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+					className: "dshe-group",
+					open: true,
 					children: [
-						alerts,
-						" ",
-						t("alerts")
-					]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-					className: `dshe-pill ${warns > 0 ? "dshe-pill--warn" : ""}`,
-					children: [
-						warns,
-						" ",
-						t("warns")
-					]
-				})] }),
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("dl", {
-						className: "dshe-stats",
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								className: "dshe-stat",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("sheets") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: groups.length })]
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								className: "dshe-stat dshe-stat--error",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("alerts") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: alerts })]
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								className: "dshe-stat dshe-stat--warn",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("warns") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: warns })]
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								className: "dshe-stat",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("infos") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: all.length - alerts - warns })]
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", { children: t("findings", {
+							sheet: group.sheet || t("sheets"),
+							count: group.findings.length
+						}) }),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							style: { padding: "6px 9px 0" },
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetLines, { lines: splitLines(group.summary) })
+						}),
+						group.findings.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+							className: "dshe-findings",
+							children: group.findings.map((finding, index) => {
+								const severity = SEVERITY[finding.severity] ?? SEVERITY.info;
+								return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+									className: "dshe-finding",
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+										className: `dshe-sev ${severity.cls}`,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											"aria-hidden": "true",
+											children: severity.sign
+										}), t(severity.label)]
+									}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: finding.message })]
+								}, `${finding.message}-${index}`);
 							})
-						]
-					}),
-					groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
-						className: "dshe-group",
-						open: true,
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", { children: t("findings", {
-								sheet: group.sheet || t("sheets"),
-								count: group.findings.length
-							}) }),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								style: { padding: "6px 9px 0" },
-								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetLines, { lines: splitLines(group.summary) })
-							}),
-							group.findings.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
-								className: "dshe-findings",
-								children: group.findings.map((finding, index) => {
-									const severity = SEVERITY[finding.severity] ?? SEVERITY.info;
-									return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-										className: "dshe-finding",
-										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-											className: `dshe-sev ${severity.cls}`,
-											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-												"aria-hidden": "true",
-												children: severity.sign
-											}), t(severity.label)]
-										}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: finding.message })]
-									}, `${finding.message}-${index}`);
-								})
-							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-								className: "dshe-empty",
-								style: { padding: "0 9px 8px" },
-								children: t("noFindings")
-							})
-						]
-					}, group.sheet)),
-					(actions.length > 0 || suggestionList.length > 0) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: "dshe-note",
-						style: { marginBottom: 5 },
-						children: t("nextSteps")
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("ul", {
-						className: "dshe-actions",
-						children: [actions.map((action) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-							className: "dshe-action",
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: "dshe-action__label",
-								title: action.prompt,
-								children: action.label
-							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UseButton, {
-								text: action.prompt,
-								useText
-							})]
-						}, `${action.label}-${action.prompt}`)), suggestionList.map((suggestion, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-							className: "dshe-action",
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: "dshe-action__label",
-								children: suggestion
-							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UseButton, {
-								text: suggestion,
-								useText
-							})]
-						}, `${suggestion}-${index}`))]
-					})] })
-				]
+						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+							className: "dshe-empty",
+							style: { padding: "0 9px 8px" },
+							children: t("noFindings")
+						})
+					]
+				}, group.sheet)), (actions.length > 0 || suggestionList.length > 0) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-note",
+					style: { marginBottom: 5 },
+					children: t("nextSteps")
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("ul", {
+					className: "dshe-actions",
+					children: [actions.map((action) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+						className: "dshe-action",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-action__label",
+							title: action.prompt,
+							children: action.label
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UseButton, {
+							text: action.prompt,
+							useText
+						})]
+					}, `${action.label}-${action.prompt}`)), suggestionList.map((suggestion, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+						className: "dshe-action",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-action__label",
+							children: suggestion
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UseButton, {
+							text: suggestion,
+							useText
+						})]
+					}, `${suggestion}-${index}`))]
+				})] })]
 			});
 		}
 		function countOf(value, key) {
@@ -9670,7 +9927,7 @@ window.__ModuleLoader__.load({
 			return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
 		}
 		/** Formula health check + autofix: before → after, then a cell-level diff. */
-		function DiffView({ data, openFile }) {
+		function DiffView({ data, openFile, card }) {
 			const before = typeof data.before === "object" && data.before !== null ? data.before : void 0;
 			const after = typeof data.after === "object" && data.after !== null ? data.after : void 0;
 			const beforeTotal = countOf(before, "total");
@@ -9697,11 +9954,17 @@ window.__ModuleLoader__.load({
 				className: "dshe-pill",
 				children: t("fixedCount", { count: rows.length })
 			})] }) : void 0;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
-				eyebrow: t("formulaHealth"),
-				title: t("autofix"),
+			const headline = beforeTotal !== null && afterTotal !== null ? `${t("beforeAnomalies")} ${beforeTotal} → ${t("afterAnomalies")} ${afterTotal}` : message.split(/\r?\n/)[0] ?? "";
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
 				icon: "✓",
-				badge,
+				title: t("autofix"),
+				summary: message !== "" ? message.split(/\r?\n/)[0] : headline,
+				badge: badge ?? (healthScore !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill dshe-pill--accent",
+					children: t("healthScore", { score: healthScore })
+				}) : void 0),
+				tone: clean ? "success" : "warn",
+				card,
 				children: [
 					message !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 						className: "dshe-note",
@@ -9799,7 +10062,7 @@ window.__ModuleLoader__.load({
 			});
 		}
 		/** Workbook-wide find: compact match table with the counts up front. */
-		function FindView({ data }) {
+		function FindView({ data, card }) {
 			const matches = (Array.isArray(data.matches) ? data.matches : []).map((entry) => entry).map((entry) => ({
 				sheet: String(entry.sheet ?? ""),
 				cell: String(entry.cell ?? ""),
@@ -9812,14 +10075,17 @@ window.__ModuleLoader__.load({
 			const sheets = typeof data.sheetsSearched === "number" ? data.sheetsSearched : 0;
 			const cells = typeof data.cellsSearched === "number" ? data.cellsSearched : 0;
 			const truncated = data.truncated === true;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
-				eyebrow: t("find"),
-				title: String(data.query ?? t("find")),
+			const query = typeof data.query === "string" && data.query !== "" ? data.query : t("find");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
 				icon: "⌕",
+				title: t("find"),
+				summary: query,
 				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "dshe-pill dshe-pill--accent",
 					children: t("nMatches", { count: total })
 				}),
+				tone: "accent",
+				card,
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("dl", {
 					className: "dshe-stats",
 					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -9890,51 +10156,638 @@ window.__ModuleLoader__.load({
 			});
 		}
 		/** Structured summary for excel_operate / excel_task: no raw JSON dump. */
-		function SummaryView({ lines, counts }) {
+		function SummaryView({ lines, counts, card }) {
 			if (lines.length === 0 && counts.length === 0) return null;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: "dshe dshe-panel",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("header", {
-					className: "dshe-panel__head",
-					children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: "dshe-panel__heading",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "dshe-icon",
-							"aria-hidden": "true",
-							children: "▤"
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "dshe-eyebrow",
-							children: t("result")
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
-							className: "dshe-panel__title",
-							children: t("result")
-						})] })]
+			const first = lines[0];
+			const summary = first === void 0 ? counts[0] ?? "" : first.includes(":") ? first.slice(first.indexOf(":") + 1).trim() : first;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
+				icon: "▤",
+				title: t("result"),
+				summary,
+				card,
+				children: [counts.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dl", {
+					className: "dshe-stats",
+					children: counts.map((entry) => {
+						const cut = entry.indexOf(":");
+						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "dshe-stat",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: cut > 0 ? entry.slice(0, cut) : entry }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", {
+								style: { fontSize: 12 },
+								children: cut > 0 ? entry.slice(cut + 1).trim().replace(/[{}"]/g, "") : ""
+							})]
+						}, entry);
 					})
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: "dshe-panel__body",
-					children: [counts.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dl", {
-						className: "dshe-stats",
-						children: counts.map((entry) => {
-							const cut = entry.indexOf(":");
-							return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								className: "dshe-stat",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: cut > 0 ? entry.slice(0, cut) : entry }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", {
-									style: { fontSize: 12 },
-									children: cut > 0 ? entry.slice(cut + 1).trim().replace(/[{}"]/g, "") : ""
+				}), lines.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dl", {
+					className: "dshe-kv",
+					children: lines.map((entry) => {
+						const cut = entry.indexOf(":");
+						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							style: { display: "contents" },
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: cut > 0 ? entry.slice(0, cut) : t("result") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: cut > 0 ? entry.slice(cut + 1).trim() : entry })]
+						}, entry);
+					})
+				})]
+			});
+		}
+		function asRecord(value) {
+			return typeof value === "object" && value !== null ? value : void 0;
+		}
+		function asNumber(value, fallback = 0) {
+			return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+		}
+		function asText(value) {
+			if (value === null || value === void 0) return "";
+			if (typeof value === "string") return value;
+			if (typeof value === "number" || typeof value === "boolean") return String(value);
+			try {
+				return JSON.stringify(value);
+			} catch {
+				return String(value);
+			}
+		}
+		const DTYPE_LABEL_KEYS = {
+			string: "dtype_string",
+			number: "dtype_number",
+			date: "dtype_date",
+			boolean: "dtype_boolean",
+			mixed: "dtype_mixed",
+			empty: "dtype_empty"
+		};
+		function dtypeLabel(value) {
+			return t(typeof value === "string" && DTYPE_LABEL_KEYS[value] || "dtype_unknown");
+		}
+		/** Dense per-column sample: numeric/date range first, otherwise top values. */
+		function columnSample(column) {
+			const min = column.min;
+			const max = column.max;
+			if (typeof min === "number" || typeof max === "number") return `${asText(min)} – ${asText(max)}`;
+			const minDate = column.minDate;
+			const maxDate = column.maxDate;
+			if (typeof minDate === "string" || typeof maxDate === "string") return `${asText(minDate)} – ${asText(maxDate)}`;
+			const top = Array.isArray(column.topValues) ? column.topValues.map((entry) => asRecord(entry)?.value).filter((value) => value !== void 0) : [];
+			const samples = Array.isArray(column.samples) ? column.samples : [];
+			return (top.length > 0 ? top : samples).slice(0, 3).map(asText).filter((value) => value !== "").join(" · ");
+		}
+		const PROFILE_COLUMN_LIMIT = 24;
+		/** Workbook structure: sheet dimensions and a scannable column profile table. */
+		function ProfileView({ data, card }) {
+			const sheets = (Array.isArray(data.sheets) ? data.sheets : []).map(asRecord).filter((sheet) => sheet !== void 0);
+			const first = sheets[0];
+			const summary = (first === void 0 ? t("profileEmpty") : t("profileSummary", {
+				sheet: asText(first.sheet),
+				rows: asNumber(first.rowCount),
+				cols: asNumber(first.columnCount),
+				formulas: asNumber(first.formulaCells)
+			})) + (sheets.length > 1 ? ` · ${t("moreSheets", { count: sheets.length - 1 })}` : "");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ToolCard, {
+				icon: "▦",
+				title: t("profile"),
+				summary,
+				badge: sheets.length > 1 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill",
+					children: t("sheetCount", { count: sheets.length })
+				}) : void 0,
+				card,
+				children: sheets.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-empty",
+					children: t("profileEmpty")
+				}) : sheets.map((sheet, sheetIndex) => {
+					const sheetName = asText(sheet.sheet);
+					const rows = asNumber(sheet.rowCount);
+					const cols = asNumber(sheet.columnCount);
+					const formulas = asNumber(sheet.formulaCells);
+					const headerRow = typeof sheet.headerRow === "number" && sheet.headerRow > 0 ? sheet.headerRow : null;
+					const columns = (Array.isArray(sheet.columns) ? sheet.columns : []).map(asRecord).filter((column) => column !== void 0);
+					const shown = columns.slice(0, PROFILE_COLUMN_LIMIT);
+					const meta = headerRow !== null ? t("profileSheetMeta", {
+						rows,
+						cols,
+						row: headerRow,
+						formulas
+					}) : t("profileSheetMetaNoHeader", {
+						rows,
+						cols,
+						formulas
+					});
+					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+						className: "dshe-section",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-section__head",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", {
+									className: "dshe-section__title",
+									children: sheetName
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "dshe-note",
+									children: meta
 								})]
-							}, entry);
-						})
-					}), lines.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dl", {
-						className: "dshe-kv",
-						children: lines.map((entry) => {
-							const cut = entry.indexOf(":");
-							return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								style: { display: "contents" },
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: cut > 0 ? entry.slice(0, cut) : t("result") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: cut > 0 ? entry.slice(cut + 1).trim() : entry })]
-							}, entry);
-						})
+							}),
+							shown.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: "dshe-empty",
+								children: t("profileNoColumns")
+							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "dshe-table-wrap",
+								role: "region",
+								"aria-label": sheetName,
+								tabIndex: 0,
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
+									className: "dshe-table",
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+											scope: "col",
+											children: t("profileCol")
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+											scope: "col",
+											children: t("profileHeader")
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+											scope: "col",
+											children: t("profileType")
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+											scope: "col",
+											children: t("profileNonEmpty")
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+											scope: "col",
+											children: t("profileMissing")
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+											scope: "col",
+											children: t("profileUnique")
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+											scope: "col",
+											children: t("profileSample")
+										})
+									] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: shown.map((column, index) => {
+										const header = asText(column.header);
+										const sample = columnSample(column);
+										return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+												scope: "row",
+												children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+													className: "dshe-code",
+													children: asText(column.column)
+												})
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: header === "" ? "—" : header }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: dtypeLabel(column.dtype) }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: asNumber(column.nonEmpty) }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: asNumber(column.missing) }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("td", { children: [asNumber(column.unique), column.uniqueCapped === true ? "+" : ""] }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: sample === "" ? "—" : sample })
+										] }, `${asText(column.column)}-${index}`);
+									}) })]
+								})
+							}),
+							columns.length > PROFILE_COLUMN_LIMIT && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: "dshe-note",
+								children: t("profileMoreColumns", { count: columns.length - PROFILE_COLUMN_LIMIT })
+							})
+						]
+					}, `${sheetName}-${sheetIndex}`);
+				})
+			});
+		}
+		const ROLE_LABEL_KEYS = {
+			time: "roleTime",
+			dimension: "roleDimension",
+			measure: "roleMeasure",
+			id: "roleId",
+			unknown: "roleUnknown"
+		};
+		function roleLabel(value) {
+			return t(typeof value === "string" && ROLE_LABEL_KEYS[value] || "roleUnknown");
+		}
+		/** Semantic layer: role chips per column, grain, derived metrics and join keys. */
+		function SemanticProfileView({ data, card }) {
+			const sheets = (Array.isArray(data.sheets) ? data.sheets : []).map(asRecord).filter((sheet) => sheet !== void 0);
+			const joinKeys = Array.isArray(data.joinKeys) ? data.joinKeys.map(asRecord).filter((key) => key !== void 0) : [];
+			const first = sheets[0];
+			let summary = "";
+			if (first !== void 0) {
+				const measures = (Array.isArray(first.columns) ? first.columns : []).map(asRecord).filter(Boolean).filter((column) => column?.role === "measure").length;
+				summary = t("semanticSummary", {
+					sheet: asText(first.sheet),
+					grain: asText(first.grain) || "—",
+					measures
+				});
+			} else if (typeof data.summary === "string" && data.summary.trim() !== "") summary = data.summary.trim().split(/\r?\n/)[0] ?? "";
+			else summary = t("semanticEmpty");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
+				icon: "◎",
+				title: t("semanticProfile"),
+				summary,
+				badge: sheets.length > 1 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill",
+					children: t("sheetCount", { count: sheets.length })
+				}) : void 0,
+				card,
+				children: [sheets.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-empty",
+					children: t("semanticEmpty")
+				}) : sheets.map((sheet, index) => {
+					const sheetName = asText(sheet.sheet);
+					const columns = (Array.isArray(sheet.columns) ? sheet.columns : []).map(asRecord).filter((column) => column !== void 0);
+					const derived = (Array.isArray(sheet.derivedMetrics) ? sheet.derivedMetrics : []).map(asText).filter((line) => line !== "");
+					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+						className: "dshe-section",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-section__head",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", {
+									className: "dshe-section__title",
+									children: sheetName
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+									className: "dshe-note",
+									children: [
+										t("grainLabel"),
+										": ",
+										asText(sheet.grain) || "—"
+									]
+								})]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+								className: "dshe-roles",
+								children: columns.map((column, columnIndex) => {
+									const role = typeof column.role === "string" ? column.role : "unknown";
+									const header = asText(column.header);
+									return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+										className: `dshe-role dshe-role--${role}`,
+										children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: "dshe-role__badge",
+												children: roleLabel(role)
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: "dshe-role__name",
+												children: header === "" ? asText(column.column) : header
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+												className: "dshe-role__meta",
+												children: [
+													asText(column.column),
+													" · ",
+													dtypeLabel(column.dtype)
+												]
+											})
+										]
+									}, `${asText(column.column)}-${columnIndex}`);
+								})
+							}),
+							derived.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-derived",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "dshe-note",
+									children: t("derivedMetrics")
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+									className: "dshe-steps",
+									children: derived.slice(0, 5).map((line, lineIndex) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: line }, `${line}-${lineIndex}`))
+								})]
+							})
+						]
+					}, `${sheetName}-${index}`);
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "dshe-derived",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "dshe-note",
+						children: t("joinKeys")
+					}), joinKeys.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: "dshe-empty",
+						children: t("noJoinKeys")
+					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+						className: "dshe-roles",
+						children: joinKeys.map((join, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", {
+							className: "dshe-join-key",
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("code", {
+								className: "dshe-code",
+								children: [
+									asText(join.left),
+									".",
+									asText(join.key),
+									" → ",
+									asText(join.right),
+									".",
+									asText(join.key)
+								]
+							})
+						}, `${asText(join.left)}-${asText(join.key)}-${index}`))
 					})]
 				})]
+			});
+		}
+		const ANOMALY_LIMIT = 30;
+		/** Formula health scan: anomalies and errors first, with formulas summarized. */
+		function ValidationView({ data, card }) {
+			const anomalies = (Array.isArray(data.anomalies) ? data.anomalies : []).map(asRecord).filter((entry) => entry !== void 0);
+			const errors = (Array.isArray(data.errors) ? data.errors : []).map(asRecord).filter((entry) => entry !== void 0);
+			const graph = asRecord(data.dependencyGraph);
+			const cycles = Array.isArray(graph?.cycles) ? graph.cycles.filter((cycle) => Array.isArray(cycle) && cycle.length > 0) : [];
+			const formulaCount = asNumber(data.formulaCount);
+			const errorCount = errors.length;
+			const tone = errorCount > 0 ? "error" : anomalies.length > 0 ? "warn" : "success";
+			const icon = errorCount > 0 ? "✕" : anomalies.length > 0 ? "▲" : "✓";
+			const summary = errorCount > 0 ? t("formulaErrorsSummary", {
+				errors: errorCount,
+				anomalies: anomalies.length
+			}) : anomalies.length > 0 ? t("formulaAnomaliesSummary", { count: anomalies.length }) : t("noFormulaAnomalies");
+			const shownAnomalies = anomalies.slice(0, ANOMALY_LIMIT);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
+				icon,
+				title: t("formulaHealth"),
+				summary,
+				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill",
+					children: t("formulaCountBadge", { count: formulaCount })
+				}),
+				tone,
+				card,
+				children: [
+					errors.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+						className: "dshe-issues",
+						children: errors.slice(0, 10).map((error, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+							className: "dshe-issue dshe-issue--error",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-code",
+								children: asText(error.id)
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: asText(error.message) })]
+						}, `${asText(error.id)}-${index}`))
+					}),
+					cycles.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: "dshe-status dshe-status--warn",
+						role: "status",
+						children: ["⟳ ", t("cyclesFound", { count: cycles.length })]
+					}),
+					shownAnomalies.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: "dshe-table-wrap",
+						role: "region",
+						"aria-label": t("formulaHealth"),
+						tabIndex: 0,
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
+							className: "dshe-table",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+									scope: "col",
+									children: t("cell")
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+									scope: "col",
+									children: t("result")
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+									scope: "col",
+									children: t("expectedActual")
+								})
+							] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: shownAnomalies.map((anomaly, index) => {
+								const expected = asText(anomaly.expected);
+								const actual = asText(anomaly.actual);
+								return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("th", {
+										scope: "row",
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+											className: "dshe-code",
+											children: asText(anomaly.cell)
+										}), typeof anomaly.kind === "string" && anomaly.kind !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: "dshe-kind",
+											children: anomaly.kind
+										})]
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: asText(anomaly.message) }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: expected === "" && actual === "" ? "—" : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+										expected === "" ? "—" : expected,
+										" → ",
+										actual === "" ? "—" : actual
+									] }) })
+								] }, `${asText(anomaly.cell)}-${index}`);
+							}) })]
+						})
+					}),
+					anomalies.length > ANOMALY_LIMIT && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: "dshe-note",
+						children: t("moreAnomalies", { count: anomalies.length - ANOMALY_LIMIT })
+					}),
+					errors.length === 0 && anomalies.length === 0 && cycles.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: "dshe-empty",
+						children: t("noFormulaAnomalies")
+					})
+				]
+			});
+		}
+		const TRACE_LIMIT = 40;
+		function traceSteps(value) {
+			if (!Array.isArray(value)) return void 0;
+			return value.map((entry) => {
+				const step = asRecord(entry);
+				return {
+					cell: asText(step?.cell),
+					depth: asText(step?.depth),
+					value: asText(step?.value)
+				};
+			});
+		}
+		function TraceSection({ title, steps, truncated, empty }) {
+			if (steps === void 0) return null;
+			const shown = steps.slice(0, TRACE_LIMIT);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: "dshe-section",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "dshe-section__head",
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", {
+							className: "dshe-section__title",
+							children: title
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-pill",
+							children: steps.length
+						}),
+						truncated && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-pill dshe-pill--warn",
+							children: t("traceDepthTruncated")
+						})
+					]
+				}), steps.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-empty",
+					children: empty
+				}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [steps.length > TRACE_LIMIT && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-note",
+					children: t("traceTruncated", {
+						count: shown.length,
+						total: steps.length
+					})
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+					className: "dshe-trace-list",
+					children: shown.map((step, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+						className: "dshe-trace-row",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-code",
+								children: step.cell
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "dshe-pill",
+								children: t("traceDepth", { depth: step.depth })
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "dshe-trace-value",
+								children: step.value === "" ? "—" : step.value
+							})
+						]
+					}, `${step.cell}-${step.depth}-${index}`))
+				})] })]
+			});
+		}
+		/** Dependency trace: origin formula, cycle warning, then upstream/downstream hops. */
+		function TraceView({ data, card }) {
+			const cell = asText(data.cell) || "?";
+			const formula = asText(data.formula);
+			const precedents = traceSteps(data.precedents);
+			const dependents = traceSteps(data.dependents);
+			const cycles = Array.isArray(data.cycles) ? data.cycles.filter((cycle) => Array.isArray(cycle) && cycle.length > 0) : [];
+			const up = precedents === void 0 ? "—" : String(precedents.length);
+			const down = dependents === void 0 ? "—" : String(dependents.length);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
+				icon: "⇄",
+				title: t("dependencyTrace"),
+				summary: t("traceSummary", {
+					cell,
+					up,
+					down
+				}),
+				badge: cycles.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill dshe-pill--warn",
+					children: t("cyclesFound", { count: cycles.length })
+				}) : void 0,
+				tone: cycles.length > 0 ? "warn" : "accent",
+				card,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe-trace-origin",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "dshe-note",
+								children: t("originCell")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-code",
+								children: cell
+							}),
+							formula !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-trace-formula",
+								children: formula
+							})
+						]
+					}),
+					cycles.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: "dshe-status dshe-status--warn",
+						role: "status",
+						children: ["⟳ ", t("cyclesFound", { count: cycles.length })]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TraceSection, {
+						title: t("precedents"),
+						steps: precedents,
+						truncated: data.precedentsTruncated === true,
+						empty: t("noPrecedents")
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TraceSection, {
+						title: t("dependents"),
+						steps: dependents,
+						truncated: data.dependentsTruncated === true,
+						empty: t("noDependents")
+					})
+				]
+			});
+		}
+		const DIFF_ROW_LIMIT = 100;
+		/** Workbook diff: added/removed/changed counts plus a compact cell diff table. */
+		function WorkbookDiffView({ data, card }) {
+			const entries = (Array.isArray(data.entries) ? data.entries : []).map(asRecord).filter((entry) => entry !== void 0).map((entry) => {
+				const kind = entry.kind === "added" || entry.kind === "removed" || entry.kind === "changed" ? entry.kind : "changed";
+				return {
+					id: asText(entry.id),
+					kind,
+					oldValue: asText(entry.oldValue),
+					newValue: asText(entry.newValue)
+				};
+			});
+			const added = entries.filter((entry) => entry.kind === "added").length;
+			const removed = entries.filter((entry) => entry.kind === "removed").length;
+			const changed = entries.filter((entry) => entry.kind === "changed").length;
+			const summary = entries.length === 0 ? t("diffSame") : t("diffSummary", {
+				added,
+				removed,
+				changed
+			});
+			const shown = entries.slice(0, DIFF_ROW_LIMIT);
+			const kindLabel = (kind) => kind === "added" ? t("kindAdded") : kind === "removed" ? t("kindRemoved") : t("kindChanged");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ToolCard, {
+				icon: entries.length === 0 ? "✓" : "≠",
+				title: t("workbookDiff"),
+				summary,
+				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill",
+					children: t("nDiffs", { count: entries.length })
+				}),
+				tone: entries.length === 0 ? "success" : "warn",
+				card,
+				children: entries.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-empty",
+					children: t("workbookDiffEmpty")
+				}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [entries.length > DIFF_ROW_LIMIT && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-note",
+					children: t("moreDiffs", {
+						count: shown.length,
+						total: entries.length
+					})
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					className: "dshe-table-wrap",
+					role: "region",
+					"aria-label": t("workbookDiff"),
+					tabIndex: 0,
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
+						className: "dshe-table",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("cell")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("diffKind")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("before")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("after")
+							})
+						] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: shown.map((entry, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "row",
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+									className: "dshe-code",
+									children: entry.id
+								})
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: `dshe-pill${entry.kind === "added" ? " dshe-pill--success" : entry.kind === "removed" ? " dshe-pill--error" : ""}`,
+								children: kindLabel(entry.kind)
+							}) }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: entry.oldValue === "" ? "—" : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-old",
+								children: entry.oldValue
+							}) }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: entry.newValue === "" ? "—" : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-new",
+								children: entry.newValue
+							}) })
+						] }, `${entry.id}-${entry.kind}-${index}`)) })]
+					})
+				})] })
 			});
 		}
 		// src/client/index.tsx
@@ -9964,6 +10817,16 @@ window.__ModuleLoader__.load({
 		const DIFF_TOOLS = /* @__PURE__ */ new Set(["excel_autofix", "excel_task"]);
 		/** Tools whose settled result is a workbook-wide find match table. */
 		const FIND_TOOLS = /* @__PURE__ */ new Set(["excel_find"]);
+		/** Workbooks structural profile. */
+		const PROFILE_TOOLS = /* @__PURE__ */ new Set(["excel_profile"]);
+		/** Semantic column roles and sheet grain. */
+		const SEMANTIC_PROFILE_TOOLS = /* @__PURE__ */ new Set(["excel_semantic_profile"]);
+		/** Formula health scan. */
+		const VALIDATION_TOOLS = /* @__PURE__ */ new Set(["excel_validate_formulas"]);
+		/** Dependency trace around one cell. */
+		const TRACE_TOOLS = /* @__PURE__ */ new Set(["excel_trace"]);
+		/** Cell-level diff between two workbooks. */
+		const WORKBOOK_DIFF_TOOLS = /* @__PURE__ */ new Set(["excel_diff_workbook"]);
 		const inject = [
 			"slots",
 			"remote.commands",
@@ -9985,7 +10848,25 @@ window.__ModuleLoader__.load({
 			return block.content.map((item) => item.type === "text" ? item.text : JSON.stringify(item)).join("\n") || null;
 		}
 		/** Inline viewport height; the fullscreen overlay uses most of the window. */
-		const INLINE_VIEW_HEIGHT = 560;
+		const INLINE_VIEW_HEIGHT = 320;
+		/**
+		* One disclosure per tool call. DSH supplies `useDisclosure` so the host resets
+		* expanded cards with the enclosing Turn; when a harness omits it, a local
+		* boolean keeps keyboard toggling functional. Grids start collapsed like the
+		* host's own tool rows, so the transcript alone stays compact.
+		*/
+		function useToolCardDisclosure(useHost) {
+			const [expanded, setExpanded] = (0, react.useState)(false);
+			const host = typeof useHost === "function" ? useHost() : void 0;
+			if (host !== void 0) return {
+				expanded: host.expanded,
+				toggle: host.toggle
+			};
+			return {
+				expanded,
+				toggle: () => setExpanded((value) => !value)
+			};
+		}
 		/** Real spreadsheet grid (Excel-like) for excel_read / excel_preview results. */
 		function SpreadsheetView({ sheets, editable, onCellEdited }) {
 			const ref = (0, react.useRef)(null);
@@ -10163,6 +11044,7 @@ window.__ModuleLoader__.load({
 			const [overrides, setOverrides] = (0, react.useState)({});
 			/** The last in-place edit; `/excel-undo` reverts exactly one edit. */
 			const undoTarget = (0, react.useRef)(null);
+			const card = useToolCardDisclosure(props.useDisclosure);
 			const text = settledText(block);
 			/**
 			* Parse once per result, not once per render.
@@ -10191,6 +11073,7 @@ window.__ModuleLoader__.load({
 			const useText = typeof inputActions?.setDraft === "function" ? (value) => inputActions.setDraft(value) : void 0;
 			if (TABLE_TOOLS.has(toolName) && parsed !== null) {
 				const value = parsed;
+				const tableTitle = toolName === "excel_preview" ? t("excelPreview") : t("excelRead");
 				if (Array.isArray(value.sheets) && value.sheets.length > 0) {
 					const record = parsed;
 					const filePath = record.path ?? (typeof record.previewPath === "string" ? record.previewPath.replace(/\.preview\.html$/i, ".xlsx") : void 0);
@@ -10268,8 +11151,32 @@ window.__ModuleLoader__.load({
 							});
 						}
 					};
-					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: "dshe",
+					const firstSheet = value.sheets[0];
+					let rows = 0;
+					let cols = 0;
+					let formulas = 0;
+					for (const cell of Array.isArray(firstSheet.cells) ? firstSheet.cells : []) {
+						const address = parseCellId(cell.id);
+						if (address !== null) {
+							rows = Math.max(rows, address.row);
+							cols = Math.max(cols, address.col);
+						}
+						if (cell.formula !== void 0 || cell.type === "formula") formulas += 1;
+					}
+					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
+						icon: "▦",
+						title: tableTitle,
+						summary: t("tableSummary", {
+							sheet: firstSheet.sheet,
+							rows,
+							cols,
+							formulas
+						}),
+						badge: value.sheets.length > 1 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-pill",
+							children: t("sheetCount", { count: value.sheets.length })
+						}) : void 0,
+						card,
 						children: [
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SpreadsheetView, {
 								sheets: displaySheets ?? value.sheets,
@@ -10303,24 +11210,56 @@ window.__ModuleLoader__.load({
 						]
 					});
 				}
-				if (typeof value.markdown === "string") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-					className: "dshe dshe-fallback",
-					children: value.markdown
+				if (typeof value.markdown === "string") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ToolCard, {
+					icon: "▦",
+					title: tableTitle,
+					summary: t("rawResult"),
+					card,
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
+						className: "dshe-fallback",
+						children: value.markdown
+					})
 				});
 			}
 			if (DIFF_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(DiffView, {
 				data: parsed,
-				openFile: typeof openFile === "function" ? (path) => openFile(path) : void 0
+				openFile: typeof openFile === "function" ? (path) => openFile(path) : void 0,
+				card
 			});
 			if (toolName === "excel_menu" && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(MenuView, {
 				data: parsed,
-				useText
+				useText,
+				card
 			});
 			if (toolName === "excel_insight" && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(InsightView, {
 				data: parsed,
-				useText
+				useText,
+				card
 			});
-			if (FIND_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(FindView, { data: parsed });
+			if (FIND_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(FindView, {
+				data: parsed,
+				card
+			});
+			if (PROFILE_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ProfileView, {
+				data: parsed,
+				card
+			});
+			if (SEMANTIC_PROFILE_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SemanticProfileView, {
+				data: parsed,
+				card
+			});
+			if (VALIDATION_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ValidationView, {
+				data: parsed,
+				card
+			});
+			if (TRACE_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(TraceView, {
+				data: parsed,
+				card
+			});
+			if (WORKBOOK_DIFF_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(WorkbookDiffView, {
+				data: parsed,
+				card
+			});
 			if (SUMMARY_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") {
 				const record = parsed;
 				const lines = [
@@ -10332,13 +11271,20 @@ window.__ModuleLoader__.load({
 				const counts = ["before", "after"].filter((key) => record[key] && typeof record[key] === "object").map((key) => `${key}: ${JSON.stringify(record[key])}`);
 				const summary = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SummaryView, {
 					lines,
-					counts
+					counts,
+					card
 				});
 				if (summary !== null) return summary;
 			}
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-				className: "dshe dshe-fallback",
-				children: text
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ToolCard, {
+				icon: "▤",
+				title: t("rawResult"),
+				summary: toolName,
+				card,
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
+					className: "dshe-fallback",
+					children: text
+				})
 			});
 		}
 		/** Client plugin body: register the excel_* toolviews into the details column. */
@@ -10366,7 +11312,12 @@ window.__ModuleLoader__.load({
 			for (const tool of [
 				...TABLE_TOOLS,
 				...SUMMARY_TOOLS,
-				...FIND_TOOLS
+				...FIND_TOOLS,
+				...PROFILE_TOOLS,
+				...SEMANTIC_PROFILE_TOOLS,
+				...VALIDATION_TOOLS,
+				...TRACE_TOOLS,
+				...WORKBOOK_DIFF_TOOLS
 			]) ctx.effect(() => ctx.slots.inject("tool.call.toolview", () => ctx.slots.register({
 				name: "tool.call.toolview",
 				key: tool

@@ -67,6 +67,9 @@ test('an in-place undo restores the grid display without a fresh read', async ()
 test('all four report views have a card, a status and a table or list style', () => {
   for (const selector of [
     '.dshe-panel',
+    '.dshe-card',
+    '.dshe-card__head',
+    '.dshe-card__body',
     '.dshe-menu__item',
     '.dshe-stats',
     '.dshe-finding',
@@ -75,7 +78,56 @@ test('all four report views have a card, a status and a table or list style', ()
     '.dshe-new',
     '.dshe-grid-frame',
     '.dshe-status',
+    '.dshe-section',
+    '.dshe-role',
+    '.dshe-trace-row',
+    '.dshe-issues',
   ]) {
     assert.ok(TOOLVIEW_CSS.includes(selector), `missing style ${selector}`)
   }
+})
+
+test('every tool card starts as a compact row and expands on demand', async () => {
+  const root = new URL('..', import.meta.url)
+  const index = await readFile(new URL('src/client/index.tsx', root), 'utf8')
+  const components = await readFile(new URL('src/client/components.tsx', root), 'utf8')
+  assert.match(components, /export function ToolCard/)
+  assert.match(components, /aria-expanded=\{card\.expanded\}/)
+  assert.ok(components.includes('card.expanded && <div className="dshe-card__body"'), 'collapsed cards must not mount their body')
+  assert.ok(!components.includes('<Panel'), 'legacy always-expanded panels must not remain')
+  assert.match(index, /function useToolCardDisclosure/)
+  assert.match(index, /typeof useHost === 'function' \? useHost\(\) : undefined/)
+  assert.match(index, /const \[expanded, setExpanded\] = useState\(false\)/)
+  assert.ok(index.includes('const INLINE_VIEW_HEIGHT = 320'), 'inline grid must be capped at 320px')
+  assert.ok(TOOLVIEW_CSS.includes('max-block-size: min(420px, 68vh)'))
+  assert.ok(TOOLVIEW_CSS.includes('.dshe-card__summary'))
+  assert.ok(TOOLVIEW_CSS.includes('text-overflow: ellipsis'))
+  assert.ok(!TOOLVIEW_CSS.includes('min-block-size: 560px'), 'old 560px inline grid height must be gone')
+})
+
+test('profile, semantic, formula health, trace and workbook diff have compact cards', async () => {
+  const root = new URL('..', import.meta.url)
+  const index = await readFile(new URL('src/client/index.tsx', root), 'utf8')
+  const components = await readFile(new URL('src/client/components.tsx', root), 'utf8')
+  for (const name of ['ProfileView', 'SemanticProfileView', 'ValidationView', 'TraceView', 'WorkbookDiffView']) {
+    assert.ok(components.includes(`export function ${name}`), `missing ${name}`)
+  }
+  for (const tool of [
+    'excel_profile',
+    'excel_semantic_profile',
+    'excel_validate_formulas',
+    'excel_trace',
+    'excel_diff_workbook',
+  ]) {
+    assert.ok(index.includes(`'${tool}'`), `tool set must mention ${tool}`)
+  }
+  assert.ok(index.includes('...PROFILE_TOOLS'), 'profile card must be registered')
+  assert.ok(index.includes('...SEMANTIC_PROFILE_TOOLS'), 'semantic profile card must be registered')
+  assert.ok(index.includes('...VALIDATION_TOOLS'), 'formula health card must be registered')
+  assert.ok(index.includes('...TRACE_TOOLS'), 'trace card must be registered')
+  assert.ok(index.includes('...WORKBOOK_DIFF_TOOLS'), 'workbook diff card must be registered')
+  assert.ok(components.includes('PROFILE_COLUMN_LIMIT'), 'large profiles must be capped in the card')
+  assert.ok(components.includes('ANOMALY_LIMIT'), 'long anomaly lists must be capped in the card')
+  assert.ok(components.includes('TRACE_LIMIT'), 'long traces must be capped in the card')
+  assert.ok(components.includes('DIFF_ROW_LIMIT'), 'long diffs must be capped in the card')
 })

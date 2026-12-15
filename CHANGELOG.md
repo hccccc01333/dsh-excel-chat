@@ -4,6 +4,17 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+- **对话里的工具卡片改为默认折叠的紧凑样式。** 每个专用卡片先显示一行标题和摘要
+  （工作表、行列数、异常数、依赖跳数等），点击才展开正文；正文有高度上限和内部
+  滚动，内联表格高度从 560px 降到 320px，全屏按钮仍在。折叠状态走 DSH 0.3 的
+  `useDisclosure`，随外层轮次重置，不再让一张结果卡占满整段对话。
+- **新增五张专用结果卡片。** `excel_profile`（结构画像与列画像表）、
+  `excel_semantic_profile`（列角色、粒度、派生指标、关联键）、
+  `excel_validate_formulas`（异常、错误、循环引用与健康摘要）、
+  `excel_trace`（起点公式、上游/下游节点与深度截断提示）、
+  `excel_diff_workbook`（新增/删除/修改计数与单元格前后对照）不再直接输出 JSON；
+  长列表在卡片内截断并标明剩余数量。
+
 ## v0.46.2 — 2026-12-15
 
 <!-- Write user-visible changes here before the next release. -->
