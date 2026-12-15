@@ -77,13 +77,23 @@ web 布局插件（`dsh-client-ui-layout`）声明了**右侧详情列 slot `det
   `dsh-excel-chat`（模块已注册并 materialize，无 page error）；
 - 对话中 `excel_preview` 成功渲染 Markdown 表格（agent 回复内嵌）。
 
-## 已知问题（M4）
+## M4 复查：ToolRow 外框（架构层已修正，实机截图仍缺）
 
-注册 `tool.call.toolview` 后，工具行正文由我们渲染（表格 + 编辑提示已实测
-出现在对话中），但**行外框（ToolRow chrome）似乎被整体替换**，自动化点击
-无法触发“选中调用 → 打开右侧 details 列”。修复方向：让组件自带可点击的
-行外框（图标 + 工具名 + 点击选中语义），或在 ToolRow 内只注册正文部分。
-修完后补右侧详情列的实机截图。
+当时的现象是：注册 `tool.call.toolview` 后正文由我们渲染，但自动化点击无法
+触发「选中调用 → 打开右侧 details 列」，怀疑行外框被整体替换。
+
+复查结论：现行实现不再替换整行。`Slots.listSubTree` 显示该座位是 **`keyed`**、
+用途为「Keyed Tool view dispatched by wire name」，其键域按工具名分发；客户端
+对每个 `excel_*` 工具分别调用 `ctx.slots.inject('tool.call.toolview', ...)` +
+`ctx.slots.register({ name: 'tool.call.toolview', key: tool }, ExcelToolView)`
+（见 `src/client/index.tsx`）。这符合 DSH `ui-plugin.md` 的「注入 + 注册」方式，
+只占该工具行的正文区域，不接管 ToolRow chrome。
+
+DSH 已在 2026-11-27 15:38 之后重启，进程启动时间晚于客户端 bundle 部署时间；
+`Tool.listTools` 已能看到 `excel_find` 等 26 个工具。仍待验证：客户端 Slot 树的
+`keyDomain` 只列所有者的分发键、不列插件占用者，当前 Inspect 也不接受
+`root` 入参，无法据此确认 `excel_*` 正文占用者是否加载；「选中调用 → 右侧
+details」的真人点击与截图仍未取得，因此实机效果不下结论。
 
 ## MVP 里程碑
 
@@ -118,7 +128,9 @@ web 布局插件（`dsh-client-ui-layout`）声明了**右侧详情列 slot `det
 - `/excel-undo {"path"}`：按审计日志回滚最近一次就地修改。
 
 面板：编辑回车 = 就地保存（提示“已就地保存…备份…”），并显示
-**“撤销本次修改”**按钮；回滚后网格用原始数据重新渲染。
+**“撤销本次修改”**按钮；回滚后网格用原始数据重新渲染。因为宿主命令回执里没有
+新工作簿内容，这里靠客户端缓存被替换前的单元格值做本地覆盖（`applyCellOverrides`），
+不是重新读盘；文件被外部改动后仍需一次新的 `excel_read` / `excel_preview`。
 
 实机验证：网格 + “就地保存本地文件”提示 + 撤销按钮均渲染；就地读写/回滚由
 `tests/live-edit.test.ts` 单元测试覆盖（文件在磁盘上真实变化并恢复）。
@@ -165,8 +177,9 @@ web 布局插件（`dsh-client-ui-layout`）声明了**右侧详情列 slot `det
 另外：库没有 `destroy()`，`resize/click/paste/keydown` 全绑在 `window` 上，
 构造期记录下来、卸载时移除。
 
-（底部工作表栏保持默认开启 —— 它是多工作表切换的唯一入口。那上面的「+ 新建表」
-只存在于浏览器里，工作簿并不知道；但为了不失去切表能力，这处先不动。）
+（库的底部工作表栏现已关闭：它的「+ 新建表」和重命名只存在于浏览器里，工作簿
+并不知道，而编辑事件又不带工作表身份。切表改由面板自己的标签条负责，每次只把
+当前工作表交给网格，因此地址不会落到错误的表上。）
 
 纯计算部分（A1 解析、显示上限、网格载荷）抽到 `src/client/view-model.ts`，
 DOM 守卫（window 监听回收、按键归属、编辑器焦点）抽到 `src/client/dom-guards.ts`，

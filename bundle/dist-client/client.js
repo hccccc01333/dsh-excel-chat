@@ -8663,6 +8663,63 @@ window.__ModuleLoader__.load({
 			}
 			return sheets.length === 1 ? sheets[0].sheet : null;
 		}
+		/**
+		* Present one sheet to the grid at a time.
+		*
+		* The library's bottom bar lets users rename, add and delete tabs in the browser
+		* only; its edit event has no sheet identity, so those tabs are ambiguous. We
+		* render our own tabs and hand the grid a single sheet, which makes the active
+		* sheet unambiguous even when the library exposes no internals.
+		*/
+		function selectSheet(sheets, index) {
+			if (sheets.length === 0) return sheets;
+			return [sheets[Math.max(0, Math.min(index, sheets.length - 1))]];
+		}
+		/** Display text of one sheet-qualified cell id, or null when it is empty/absent. */
+		function findCellText(sheets, id) {
+			const target = id.toUpperCase();
+			for (const sheet of sheets) for (const cell of sheet.cells) if (cell.id.toUpperCase() === target) return cellText(cell.value, cell.formula);
+			return null;
+		}
+		/**
+		* Overlay local display values onto a read result.
+		*
+		* `/excel-undo` restores the file but the tool card still holds the old read
+		* result; the host command reply has no channel for a fresh read. Keeping the
+		* pre-edit text here lets the grid show the restored value immediately. An
+		* override of `null` clears the cell; one for an address not present in the
+		* original result adds an empty-then-filled cell.
+		*/
+		function applyCellOverrides(sheets, overrides) {
+			const pairs = Object.entries(overrides);
+			if (pairs.length === 0) return sheets;
+			return sheets.map((sheet) => {
+				const additions = [];
+				const cells = sheet.cells.map((cell) => {
+					const pair = pairs.find(([id]) => id.toUpperCase() === cell.id.toUpperCase());
+					if (pair === void 0) return cell;
+					return {
+						id: cell.id,
+						value: pair[1],
+						formula: void 0
+					};
+				});
+				for (const [id, value] of pairs) {
+					if (parseCellId(id) === null) continue;
+					const bang = id.lastIndexOf("!");
+					if ((bang < 0 ? sheet.sheet : id.slice(0, bang)).toUpperCase() !== sheet.sheet.toUpperCase()) continue;
+					if (cells.some((cell) => cell.id.toUpperCase() === id.toUpperCase())) continue;
+					additions.push({
+						id,
+						value
+					});
+				}
+				return {
+					...sheet,
+					cells: [...cells, ...additions]
+				};
+			});
+		}
 		/** x-data-spreadsheet payload: row/col keyed cells with display text, per sheet. */
 		function toGridData(sheets) {
 			return sheets.map((sheet) => {
@@ -8772,6 +8829,1114 @@ window.__ModuleLoader__.load({
 				});
 			}
 		}
+		// src/client/styles.ts
+		/**
+		* Theme-aware styles for the excel_* toolviews.
+		*
+		* All colors come from the DSH theme tokens so the cards follow the host's
+		* light/dark theme (and its overrides) instead of freezing a light palette into
+		* the conversation. The literal values are only fallbacks for hosts that do not
+		* publish a token; everything else inherits from the surrounding chat.
+		*/
+		const TOOLVIEW_CSS = `
+.dshe {
+  color-scheme: light dark;
+  --dshe-bg: var(--dsw-alias-bg-layer-1, #ffffff);
+  --dshe-bg-subtle: var(--dsw-alias-bg-layer-2, #f6f8fa);
+  --dshe-bg-raised: var(--dsw-alias-bg-overlay, var(--dshe-bg));
+  --dshe-border: var(--dsw-alias-border-l1, #d0d7de);
+  --dshe-border-strong: var(--dsw-alias-border-l2, #afb8c1);
+  --dshe-text: var(--dsw-alias-label-primary, #1f2328);
+  --dshe-muted: var(--dsw-alias-label-secondary, #656d76);
+  --dshe-accent: var(--dsw-alias-brand-primary, #0969da);
+  --dshe-success: var(--dsw-alias-state-success-primary, #1a7f37);
+  --dshe-warn: var(--dsw-alias-state-warn-primary, #9a6700);
+  --dshe-error: var(--dsw-alias-state-error-primary, #cf222e);
+  --dshe-radius: 10px;
+  --dshe-gap: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dshe-text);
+  container-type: inline-size;
+}
+
+.dshe *, .dshe *::before, .dshe *::after { box-sizing: border-box; }
+.dshe :where(button, code, a) { font: inherit; }
+
+.dshe :where(button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--dshe-accent);
+  outline-offset: 2px;
+}
+
+.dshe-panel {
+  background: var(--dshe-bg);
+  border: 1px solid var(--dshe-border);
+  border-radius: var(--dshe-radius);
+  overflow: hidden;
+}
+
+.dshe-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--dshe-border);
+  background: var(--dshe-bg-subtle);
+}
+
+.dshe-panel__heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+.dshe-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  flex: none;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--dshe-accent) 14%, transparent);
+  color: var(--dshe-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dshe-eyebrow {
+  display: block;
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--dshe-muted);
+}
+
+.dshe-panel__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.dshe-panel__body { padding: 10px 12px; display: grid; gap: var(--dshe-gap); }
+.dshe-panel__body > :first-child { margin-block-start: 0; }
+.dshe-panel__body > :last-child { margin-block-end: 0; }
+
+.dshe-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 999px;
+  background: var(--dshe-bg-subtle);
+  color: var(--dshe-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dshe-pill--accent { color: var(--dshe-accent); border-color: color-mix(in oklab, var(--dshe-accent) 35%, var(--dshe-border)); }
+.dshe-pill--success { color: var(--dshe-success); border-color: color-mix(in oklab, var(--dshe-success) 35%, var(--dshe-border)); }
+.dshe-pill--warn { color: var(--dshe-warn); border-color: color-mix(in oklab, var(--dshe-warn) 35%, var(--dshe-border)); }
+.dshe-pill--error { color: var(--dshe-error); border-color: color-mix(in oklab, var(--dshe-error) 35%, var(--dshe-border)); }
+
+.dshe-btn {
+  min-block-size: 24px;
+  padding: 3px 9px;
+  border: 1px solid var(--dshe-border-strong);
+  border-radius: 6px;
+  background: var(--dshe-bg);
+  color: var(--dshe-text);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dshe-btn:hover { background: var(--dshe-bg-subtle); border-color: var(--dshe-accent); box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+.dshe-btn:active { scale: .97; }
+.dshe-btn--primary { background: var(--dshe-accent); border-color: var(--dshe-accent); color: var(--dsw-alias-bg-base, #fff); }
+.dshe-btn--primary:hover { filter: brightness(1.08); background: var(--dshe-accent); }
+.dshe-btn--quiet { border-color: transparent; color: var(--dshe-muted); }
+
+.dshe-sheets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dshe-sheet {
+  padding: 7px 9px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 7px;
+  background: var(--dshe-bg-subtle);
+  font-size: 12px;
+}
+.dshe-sheet__name { font-weight: 650; color: var(--dshe-accent); }
+.dshe-sheet__meta { color: var(--dshe-muted); }
+
+.dshe-menu { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; counter-reset: none; }
+.dshe-menu__item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: start;
+  padding: 9px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  background: var(--dshe-bg);
+}
+.dshe-menu__item:hover { border-color: var(--dshe-accent); }
+.dshe-menu__num {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 6px;
+  background: var(--dshe-bg-subtle);
+  border: 1px solid var(--dshe-border);
+  color: var(--dshe-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.dshe-menu__title { font-weight: 650; }
+.dshe-menu__desc { color: var(--dshe-muted); font-size: 12px; margin: 2px 0 0; }
+.dshe-code {
+  display: block;
+  margin-block-start: 5px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: var(--dshe-bg-subtle);
+  border: 1px solid var(--dshe-border);
+  color: var(--dshe-accent);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.dshe-note { margin: 0; color: var(--dshe-muted); font-size: 11px; }
+
+.dshe-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 7px; margin: 0; }
+.dshe-stat {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dshe-border);
+  background: var(--dshe-bg-subtle);
+}
+.dshe-stat dt { color: var(--dshe-muted); font-size: 10px; }
+.dshe-stat dd { margin: 2px 0 0; font-size: 18px; font-weight: 700; line-height: 1; }
+.dshe-stat--error dd { color: var(--dshe-error); }
+.dshe-stat--warn dd { color: var(--dshe-warn); }
+.dshe-stat--success dd { color: var(--dshe-success); }
+
+.dshe-group { border: 1px solid var(--dshe-border); border-radius: 8px; overflow: hidden; }
+.dshe-group > summary {
+  padding: 7px 9px;
+  background: var(--dshe-bg-subtle);
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 12px;
+}
+.dshe-group[open] > summary { border-bottom: 1px solid var(--dshe-border); }
+.dshe-findings { list-style: none; margin: 0; padding: 4px 9px 8px; display: grid; gap: 6px; }
+.dshe-finding { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; align-items: baseline; font-size: 12px; }
+.dshe-sev {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.dshe-sev--alert { color: var(--dshe-error); }
+.dshe-sev--warn { color: var(--dshe-warn); }
+.dshe-sev--info { color: var(--dshe-accent); }
+.dshe-empty { color: var(--dshe-muted); font-size: 12px; margin: 0; }
+
+.dshe-actions { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.dshe-action {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.dshe-action__label { min-width: 0; overflow-wrap: anywhere; }
+
+/* The receipt is a sibling live region, never a child of the button: button
+   contents are presentational to screen readers. Opacity keeps it announced. */
+.dshe-use { position: relative; display: inline-flex; flex: none; }
+.dshe-use__tip {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 3px);
+  z-index: 1;
+  padding: 2px 6px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-overlay, var(--dshe-bg));
+  color: var(--dshe-success);
+  font-size: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.dshe-use__tip[data-visible] { opacity: 1; }
+
+.dshe-flow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dshe-flow__arrow { color: var(--dshe-muted); font-size: 16px; }
+.dshe-flow__box {
+  display: grid;
+  gap: 2px;
+  padding: 7px 11px;
+  min-width: 92px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  background: var(--dshe-bg-subtle);
+}
+.dshe-flow__box strong { font-size: 17px; line-height: 1; }
+.dshe-flow__label { color: var(--dshe-muted); font-size: 10px; }
+
+.dshe-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: 320px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  container-type: inline-size;
+}
+.dshe-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.dshe-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--dshe-bg-subtle);
+  text-align: left;
+  font-weight: 650;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--dshe-border);
+  white-space: nowrap;
+}
+.dshe-table tbody th, .dshe-table td { padding: 6px 9px; border-bottom: 1px solid var(--dshe-border); vertical-align: top; }
+.dshe-table tbody tr:last-child > * { border-bottom: 0; }
+.dshe-table tbody th { font-weight: 600; white-space: nowrap; }
+.dshe-old { color: var(--dshe-error); text-decoration: line-through; }
+.dshe-new { color: var(--dshe-success); font-weight: 600; }
+.dshe-kind { color: var(--dshe-muted); font-size: 10px; margin-inline-start: 5px; }
+.dshe-file { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dshe-muted); }
+.dshe-file button { padding: 0; border: 0; background: none; color: var(--dshe-accent); cursor: pointer; text-decoration: underline; }
+.dshe-steps { margin: 0; padding-inline-start: 18px; display: grid; gap: 3px; font-size: 12px; color: var(--dshe-muted); }
+
+.dshe-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--dshe-bg-subtle);
+  border: 1px solid var(--dshe-border);
+  color: var(--dshe-muted);
+  font-size: 11px;
+}
+.dshe-status--success { color: var(--dshe-success); border-color: color-mix(in oklab, var(--dshe-success) 35%, var(--dshe-border)); }
+.dshe-status--error { color: var(--dshe-error); border-color: color-mix(in oklab, var(--dshe-error) 35%, var(--dshe-border)); }
+.dshe-status--warn { color: var(--dshe-warn); border-color: color-mix(in oklab, var(--dshe-warn) 35%, var(--dshe-border)); }
+
+.dshe-fallback { margin: 0; overflow: auto; white-space: pre-wrap; font-size: 12px; max-block-size: 480px; }
+.dshe-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 12px; }
+.dshe-kv dt { color: var(--dshe-muted); font-weight: 650; }
+.dshe-kv dd { margin: 0; overflow-wrap: anywhere; }
+
+.dshe-grid-shell { display: grid; gap: 6px; }
+.dshe-grid-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dshe-sheet-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.dshe-sheet-tab {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--dshe-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.dshe-sheet-tab:hover { background: var(--dshe-bg-subtle); color: var(--dshe-text); }
+.dshe-sheet-tab--active {
+  border-color: var(--dshe-border);
+  background: var(--dshe-bg-raised);
+  color: var(--dshe-text);
+  font-weight: 650;
+}
+.dshe-grid-frame {
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  overflow: hidden;
+  /* The library paints its cells on a canvas from its own (light) palette.
+     Keep that document surface in one scheme instead of letting it inherit a
+     dark text color over a light canvas. The surrounding chrome still follows
+     the host theme. */
+  color-scheme: light;
+  min-block-size: 300px;
+  background: var(--dshe-bg);
+}
+.dshe-grid-frame--inline { min-block-size: 560px; }
+.dshe-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  background: var(--dsw-alias-bg-base, #fff);
+}
+.dshe-overlay .dshe-grid-frame { min-block-size: 0; }
+
+@container (max-width: 520px) {
+  .dshe-menu__item { grid-template-columns: 22px minmax(0, 1fr); }
+  .dshe-menu__item > .dshe-use { grid-column: 2; justify-self: start; }
+  .dshe-panel__head { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dshe-btn { transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }
+  .dshe-use__tip { transition: opacity .15s ease; }
+}
+
+@media (forced-colors: active) {
+  .dshe-panel, .dshe-sheet, .dshe-menu__item, .dshe-stat, .dshe-group,
+  .dshe-action, .dshe-table-wrap, .dshe-status, .dshe-grid-frame {
+    border-color: CanvasText;
+  }
+  .dshe-code, .dshe-old, .dshe-new, .dshe-sev, .dshe-pill { color: CanvasText; }
+  .dshe-old { text-decoration: line-through; }
+}
+`;
+		// src/client/locale.ts
+		/**
+		* Client-side copy for the excel_* tool cards.
+		*
+		* DSH's Web GUI has its own locale preference (Settings → General). The Host
+		* tool output is translated by the plugin's `language` config, while the card
+		* chrome is translated here so a card never mixes a Chinese heading with an
+		* English conversation. The two settings are independent on purpose.
+		*/
+		const LOCALE_NS = "dsh-excel-chat";
+		let translate = (key) => key;
+		/** Bound once in apply(); a late-arriving locale register keeps this identity. */
+		function setTranslator(next) {
+			translate = next ?? ((key) => key);
+		}
+		function t(key, params) {
+			return translate(key, params);
+		}
+		const LOCALE_DICTS = {
+			zh: {
+				"能力清单": "能力清单",
+				"workbench": "工作台",
+				"nActions": "{count} 项可执行",
+				"sheets": "工作表",
+				"alerts": "重点",
+				"warns": "提醒",
+				"infos": "信息",
+				"fillComposer": "填入对话",
+				"filled": "✓ 已填入",
+				"filledTip": "✓ 已填入输入框",
+				"menuNote": "直接回复编号，或把示例话术发给我即可；做完不满意可以用 excel_undo 回滚。",
+				"dataInsight": "数据洞察",
+				"insight": "数据洞察",
+				"findings": "{sheet} · {count} 条发现",
+				"nextSteps": "建议下一步",
+				"noFindings": "未发现问题。",
+				"formulaHealth": "公式体检",
+				"autofix": "公式体检与自动修复",
+				"healthScore": "健康分 {score}",
+				"fixedCount": "修复 {count} 处",
+				"beforeAnomalies": "修复前异常",
+				"afterAnomalies": "修复后异常",
+				"consistent": "✓ 公式一致",
+				"cell": "单元格",
+				"before": "修复前",
+				"after": "修复后",
+				"formulaKind": "公式",
+				"open": "打开",
+				"result": "结果",
+				"fullscreen": "全屏查看",
+				"exitFullscreen": "退出全屏（Esc）",
+				"sheetCount": "{count} 个工作表",
+				"editable": "可直接编辑",
+				"inlineSave": "改完回车：变更会通过对话让 agent 执行 set 并重新预览",
+				"inPlaceSave": "改完回车 = 就地保存本地文件（自动备份 .bak，可撤销）",
+				"undo": "撤销本次修改",
+				"saveFailed": "保存失败：{message}",
+				"rolledBack": "已回滚：{message}",
+				"rollbackFailed": "回滚失败：{message}",
+				"gridTruncatedInline": "表格较大：已显示前 {rows} 行 × {cols} 列，点「全屏」可看更多（{fullRows} 行 × {fullCols} 列）",
+				"gridTruncatedFull": "表格较大：已显示前 {rows} 行 × {cols} 列，已达全屏显示上限",
+				"gridInitFailed": "网格初始化失败：{message}",
+				"sheetMismatch": "当前工作表无法对应到文件里的表（可能被改名或新建），改动未提交；请切回原有工作表。",
+				"setInstruction": "请把 {cell} 的值改成 {value}，用 excel_operate 的 set 执行，完成后用 excel_read 重新预览并回复“完成”。",
+				"savedInPlace": "已就地保存：{message}",
+				"unknownError": "未知错误",
+				"commandNotReady": "命令服务未就绪",
+				"commandUnexpected": "命令服务返回了意外的结果",
+				"find": "查找",
+				"nMatches": "{count} 处匹配",
+				"sheetsSearched": "扫描 {count} 个工作表",
+				"cellsSearched": "扫描 {count} 个单元格",
+				"truncated": "仅显示前 {count} 条（共 {total} 条）",
+				"sheetCol": "工作表",
+				"cellCol": "单元格",
+				"valueCol": "值",
+				"formulaCol": "公式",
+				"matchedCol": "命中",
+				"noMatches": "没有找到匹配项"
+			},
+			en: {
+				"能力清单": "Capability menu",
+				"workbench": "Workbench",
+				"nActions": "{count} ready to run",
+				"sheets": "Sheets",
+				"alerts": "Critical",
+				"warns": "Warnings",
+				"infos": "Info",
+				"fillComposer": "Use in chat",
+				"filled": "✓ Added",
+				"filledTip": "✓ Added to the composer",
+				"menuNote": "Reply with a number or send an example; excel_undo rolls a change back.",
+				"dataInsight": "Data insight",
+				"insight": "Data insight",
+				"findings": "{sheet} · {count} findings",
+				"nextSteps": "Suggested next steps",
+				"noFindings": "No issues found.",
+				"formulaHealth": "Formula health",
+				"autofix": "Formula health & auto-repair",
+				"healthScore": "Health {score}",
+				"fixedCount": "{count} fixed",
+				"beforeAnomalies": "Before",
+				"afterAnomalies": "After",
+				"consistent": "✓ Formulas agree",
+				"cell": "Cell",
+				"before": "Before",
+				"after": "After",
+				"formulaKind": "formula",
+				"open": "Open",
+				"result": "Result",
+				"fullscreen": "Full screen",
+				"exitFullscreen": "Exit full screen (Esc)",
+				"sheetCount": "{count} sheets",
+				"editable": "Editable inline",
+				"inlineSave": "Enter after an edit sends the change to the agent to apply and re-preview",
+				"inPlaceSave": "Enter after an edit saves the file in place (.bak kept; reversible)",
+				"undo": "Undo last edit",
+				"saveFailed": "Save failed: {message}",
+				"rolledBack": "Rolled back: {message}",
+				"rollbackFailed": "Rollback failed: {message}",
+				"gridTruncatedInline": "Large sheet: showing the first {rows} rows × {cols} columns; use Full screen for up to {fullRows} × {fullCols}",
+				"gridTruncatedFull": "Large sheet: showing the first {rows} rows × {cols} columns (full-screen limit)",
+				"gridInitFailed": "Grid failed to start: {message}",
+				"sheetMismatch": "The active sheet cannot be matched to a sheet in the file (renamed or added); edit not submitted. Switch back to the original sheet.",
+				"setInstruction": "Change the value of {cell} to {value} with excel_operate set, then re-preview with excel_read and reply \"done\".",
+				"savedInPlace": "Saved in place: {message}",
+				"unknownError": "unknown error",
+				"commandNotReady": "Command service is not ready",
+				"commandUnexpected": "The command service returned an unexpected result",
+				"find": "Find",
+				"nMatches": "{count} matches",
+				"sheetsSearched": "{count} sheets scanned",
+				"cellsSearched": "{count} cells scanned",
+				"truncated": "Showing the first {count} of {total}",
+				"sheetCol": "Sheet",
+				"cellCol": "Cell",
+				"valueCol": "Value",
+				"formulaCol": "Formula",
+				"matchedCol": "Match",
+				"noMatches": "No matches found"
+			}
+		};
+		// src/client/components.tsx
+		/**
+		* Presentation for the settled excel_* tool results.
+		*
+		* These components only render the plain JSON the Host tools return; they keep
+		* no copy of the workbook and never send commands themselves. Callbacks are
+		* supplied by the toolview so an example prompt or a repaired file can be
+		* acted on with one click.
+		*/
+		/** Shared card frame: a small header that names the result and a body. */
+		function Panel({ eyebrow, title, icon, badge, children }) {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "dshe dshe-panel",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
+					className: "dshe-panel__head",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe-panel__heading",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-icon",
+							"aria-hidden": "true",
+							children: icon
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-eyebrow",
+							children: eyebrow
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
+							className: "dshe-panel__title",
+							children: title
+						})] })]
+					}), badge !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: "dshe-flow",
+						children: badge
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					className: "dshe-panel__body",
+					children
+				})]
+			});
+		}
+		let lastUseMessage = "";
+		/** One-click "put this into the composer" affordance with a visible receipt. */
+		function UseButton({ text, useText, label = t("fillComposer") }) {
+			const [receipt, setReceipt] = (0, react.useState)(0);
+			const [message, setMessage] = (0, react.useState)("");
+			(0, react.useEffect)(() => {
+				setReceipt(0);
+				setMessage("");
+			}, [text]);
+			(0, react.useEffect)(() => {
+				if (receipt === 0) return;
+				const timer = setTimeout(() => {
+					setReceipt(0);
+					setMessage("");
+				}, 2400);
+				return () => clearTimeout(timer);
+			}, [receipt]);
+			if (typeof useText !== "function") return null;
+			const used = receipt > 0;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+				className: "dshe-use",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					className: `dshe-btn${used ? " dshe-btn--quiet" : ""}`,
+					title: text,
+					onClick: () => {
+						useText(text);
+						let next = t("filledTip");
+						if (next === lastUseMessage) next += "\xA0";
+						lastUseMessage = next;
+						setMessage(next);
+						setReceipt((count) => count + 1);
+					},
+					children: used ? t("filled") : label
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-use__tip",
+					role: "status",
+					"data-visible": used ? "" : void 0,
+					children: message
+				})]
+			});
+		}
+		/** Per-sheet one-liners from excel_menu / excel_insight summaries. */
+		function SheetLines({ lines }) {
+			if (lines.length === 0) return null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+				className: "dshe-sheets",
+				children: lines.map((line, index) => {
+					const cut = line.indexOf("：");
+					const name = cut > 0 ? line.slice(0, cut) : null;
+					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+						className: "dshe-sheet",
+						children: [name !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-sheet__name",
+							children: name
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-sheet__meta",
+							children: name !== null ? line.slice(cut) : line
+						})]
+					}, `${line}-${index}`);
+				})
+			});
+		}
+		function splitLines(value) {
+			return value.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+		}
+		/** Capability menu: numbered, scannable cards instead of a bare ordered list. */
+		function MenuView({ data, useText }) {
+			const summary = typeof data.summary === "string" ? data.summary : "";
+			const note = typeof data.note === "string" ? data.note : "";
+			const items = (Array.isArray(data.suggestions) ? data.suggestions : []).map((entry, index) => {
+				const record = entry;
+				return {
+					id: String(record.id ?? index + 1),
+					title: String(record.title ?? ""),
+					description: String(record.description ?? ""),
+					example: String(record.example ?? "")
+				};
+			}).filter((item) => item.title !== "");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
+				eyebrow: t("workbench"),
+				title: t("能力清单"),
+				icon: "☆",
+				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill dshe-pill--accent",
+					children: t("nActions", { count: items.length })
+				}),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetLines, { lines: splitLines(summary) }),
+					items.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ol", {
+						className: "dshe-menu",
+						children: items.map((item, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+							className: "dshe-menu__item",
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "dshe-menu__num",
+									"aria-hidden": "true",
+									children: index + 1
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: "dshe-menu__title",
+										children: item.title
+									}),
+									item.description !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+										className: "dshe-menu__desc",
+										children: item.description
+									}),
+									item.example !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+										className: "dshe-code",
+										children: item.example
+									})
+								] }),
+								item.example !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UseButton, {
+									text: item.example,
+									useText
+								})
+							]
+						}, item.id))
+					}),
+					note !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: "dshe-note",
+						children: note
+					})
+				]
+			});
+		}
+		const SEVERITY = {
+			alert: {
+				sign: "!",
+				label: "alerts",
+				cls: "dshe-sev--alert"
+			},
+			warn: {
+				sign: "▲",
+				label: "warns",
+				cls: "dshe-sev--warn"
+			},
+			info: {
+				sign: "i",
+				label: "infos",
+				cls: "dshe-sev--info"
+			}
+		};
+		/** Data insight: counts first, findings grouped by sheet, then next actions. */
+		function InsightView({ data, useText }) {
+			const groups = (Array.isArray(data.sheets) ? data.sheets : []).map((record) => {
+				const findings = (Array.isArray(record.findings) ? record.findings : []).map((finding) => ({
+					severity: typeof finding.severity === "string" ? finding.severity : "info",
+					category: typeof finding.category === "string" ? finding.category : "",
+					message: typeof finding.message === "string" ? finding.message : ""
+				})).filter((finding) => finding.message !== "");
+				const summary = typeof record.summary === "string" ? record.summary : "";
+				return {
+					sheet: String(record.sheet ?? ""),
+					summary,
+					findings
+				};
+			});
+			const all = groups.flatMap((group) => group.findings);
+			const alerts = all.filter((finding) => finding.severity === "alert").length;
+			const warns = all.filter((finding) => finding.severity === "warn").length;
+			const actions = (Array.isArray(data.actions) ? data.actions : []).map((entry) => {
+				const record = entry;
+				return {
+					label: String(record.label ?? ""),
+					prompt: String(record.prompt ?? "")
+				};
+			}).filter((action) => action.label !== "" && action.prompt !== "");
+			const suggestionList = actions.length > 0 ? [] : (Array.isArray(data.suggestions) ? data.suggestions : []).map((value) => String(value)).filter((value) => value !== "");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
+				eyebrow: t("dataInsight"),
+				title: t("insight"),
+				icon: "◈",
+				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: `dshe-pill ${alerts > 0 ? "dshe-pill--error" : ""}`,
+					children: [
+						alerts,
+						" ",
+						t("alerts")
+					]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: `dshe-pill ${warns > 0 ? "dshe-pill--warn" : ""}`,
+					children: [
+						warns,
+						" ",
+						t("warns")
+					]
+				})] }),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("dl", {
+						className: "dshe-stats",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-stat",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("sheets") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: groups.length })]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-stat dshe-stat--error",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("alerts") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: alerts })]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-stat dshe-stat--warn",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("warns") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: warns })]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-stat",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("infos") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: all.length - alerts - warns })]
+							})
+						]
+					}),
+					groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+						className: "dshe-group",
+						open: true,
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", { children: t("findings", {
+								sheet: group.sheet || t("sheets"),
+								count: group.findings.length
+							}) }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								style: { padding: "6px 9px 0" },
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetLines, { lines: splitLines(group.summary) })
+							}),
+							group.findings.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+								className: "dshe-findings",
+								children: group.findings.map((finding, index) => {
+									const severity = SEVERITY[finding.severity] ?? SEVERITY.info;
+									return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+										className: "dshe-finding",
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+											className: `dshe-sev ${severity.cls}`,
+											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												"aria-hidden": "true",
+												children: severity.sign
+											}), t(severity.label)]
+										}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: finding.message })]
+									}, `${finding.message}-${index}`);
+								})
+							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: "dshe-empty",
+								style: { padding: "0 9px 8px" },
+								children: t("noFindings")
+							})
+						]
+					}, group.sheet)),
+					(actions.length > 0 || suggestionList.length > 0) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: "dshe-note",
+						style: { marginBottom: 5 },
+						children: t("nextSteps")
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("ul", {
+						className: "dshe-actions",
+						children: [actions.map((action) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+							className: "dshe-action",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "dshe-action__label",
+								title: action.prompt,
+								children: action.label
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UseButton, {
+								text: action.prompt,
+								useText
+							})]
+						}, `${action.label}-${action.prompt}`)), suggestionList.map((suggestion, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+							className: "dshe-action",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "dshe-action__label",
+								children: suggestion
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(UseButton, {
+								text: suggestion,
+								useText
+							})]
+						}, `${suggestion}-${index}`))]
+					})] })
+				]
+			});
+		}
+		function countOf(value, key) {
+			const raw = value?.[key];
+			return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+		}
+		/** Formula health check + autofix: before → after, then a cell-level diff. */
+		function DiffView({ data, openFile }) {
+			const before = typeof data.before === "object" && data.before !== null ? data.before : void 0;
+			const after = typeof data.after === "object" && data.after !== null ? data.after : void 0;
+			const beforeTotal = countOf(before, "total");
+			const afterTotal = countOf(after, "total");
+			const rows = (Array.isArray(data.repairs) ? data.repairs : []).filter((repair) => typeof repair.id === "string").map((repair) => ({
+				id: String(repair.id),
+				kind: String(repair.kind ?? ""),
+				old: String(repair.oldValue ?? ""),
+				next: String(repair.newValue ?? "")
+			}));
+			const stepLines = (Array.isArray(data.steps) ? data.steps : []).map((step) => {
+				const validation = step.validation;
+				if (!validation || typeof validation !== "object") return String(step.name ?? "");
+				return `${String(step.name ?? "")}：${String(validation.before ?? "?")} → ${String(validation.after ?? "?")} 异常，修复 ${String(validation.fixed ?? 0)} 处`;
+			}).filter((line) => line !== "");
+			const message = typeof data.message === "string" ? data.message : "";
+			const healthScore = typeof data.healthScore === "number" && Number.isFinite(data.healthScore) ? Math.round(data.healthScore) : null;
+			const paths = [data.repairedPath, data.outputPath].filter((path) => typeof path === "string" && path !== "");
+			const clean = afterTotal === 0;
+			const badge = beforeTotal !== null && afterTotal !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [healthScore !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				className: "dshe-pill dshe-pill--accent",
+				children: t("healthScore", { score: healthScore })
+			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				className: "dshe-pill",
+				children: t("fixedCount", { count: rows.length })
+			})] }) : void 0;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
+				eyebrow: t("formulaHealth"),
+				title: t("autofix"),
+				icon: "✓",
+				badge,
+				children: [
+					message !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: "dshe-note",
+						style: { whiteSpace: "pre-wrap" },
+						children: message
+					}),
+					beforeTotal !== null && afterTotal !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe-flow",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-flow__box",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: beforeTotal }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "dshe-flow__label",
+									children: t("beforeAnomalies")
+								})]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "dshe-flow__arrow",
+								"aria-hidden": "true",
+								children: "→"
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: `dshe-flow__box${clean ? " dshe-stat--success" : ""}`,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: afterTotal }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "dshe-flow__label",
+									children: t("afterAnomalies")
+								})]
+							}),
+							clean && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "dshe-pill dshe-pill--success",
+								role: "status",
+								children: t("consistent")
+							})
+						]
+					}),
+					rows.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: "dshe-table-wrap",
+						role: "region",
+						"aria-label": "公式修复前后对照",
+						tabIndex: 0,
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
+							className: "dshe-table",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+									scope: "col",
+									children: t("cell")
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+									scope: "col",
+									children: t("before")
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+									scope: "col",
+									children: t("after")
+								})
+							] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: rows.map((row) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("th", {
+									scope: "row",
+									children: [row.id, row.kind !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: "dshe-kind",
+										children: row.kind
+									})]
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+									className: "dshe-old",
+									children: row.old
+								}) }),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+									className: "dshe-new",
+									children: row.next
+								}) })
+							] }, row.id)) })]
+						})
+					}),
+					stepLines.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+						className: "dshe-steps",
+						children: stepLines.map((line, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("li", { children: line }, `${line}-${index}`))
+					}),
+					paths.map((path) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe-file",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								"aria-hidden": "true",
+								children: "↳"
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: path }),
+							typeof openFile === "function" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => openFile(path),
+								children: t("open")
+							})
+						]
+					}, path))
+				]
+			});
+		}
+		/** Workbook-wide find: compact match table with the counts up front. */
+		function FindView({ data }) {
+			const matches = (Array.isArray(data.matches) ? data.matches : []).map((entry) => entry).map((entry) => ({
+				sheet: String(entry.sheet ?? ""),
+				cell: String(entry.cell ?? ""),
+				id: String(entry.id ?? ""),
+				value: entry.value === null || entry.value === void 0 ? "" : String(entry.value),
+				formula: typeof entry.formula === "string" ? entry.formula : "",
+				match: String(entry.match ?? "")
+			}));
+			const total = typeof data.totalMatches === "number" ? data.totalMatches : matches.length;
+			const sheets = typeof data.sheetsSearched === "number" ? data.sheetsSearched : 0;
+			const cells = typeof data.cellsSearched === "number" ? data.cellsSearched : 0;
+			const truncated = data.truncated === true;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Panel, {
+				eyebrow: t("find"),
+				title: String(data.query ?? t("find")),
+				icon: "⌕",
+				badge: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "dshe-pill dshe-pill--accent",
+					children: t("nMatches", { count: total })
+				}),
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("dl", {
+					className: "dshe-stats",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe-stat",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("sheets") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: sheets })]
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe-stat",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: t("cell") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: cells })]
+					})]
+				}), matches.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-empty",
+					children: t("noMatches")
+				}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [truncated && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "dshe-note",
+					children: t("truncated", {
+						count: matches.length,
+						total
+					})
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					className: "dshe-table-wrap",
+					role: "region",
+					"aria-label": t("find"),
+					tabIndex: 0,
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
+						className: "dshe-table",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("sheetCol")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("cellCol")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("matchedCol")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("valueCol")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "col",
+								children: t("formulaCol")
+							})
+						] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: matches.map((match) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+								scope: "row",
+								children: match.sheet
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-code",
+								children: match.cell
+							}) }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("mark", {
+								className: "dshe-kind",
+								children: match.match
+							}) }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: match.value }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: match.formula !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								className: "dshe-new",
+								children: match.formula
+							}) })
+						] }, match.id)) })]
+					})
+				})] })]
+			});
+		}
+		/** Structured summary for excel_operate / excel_task: no raw JSON dump. */
+		function SummaryView({ lines, counts }) {
+			if (lines.length === 0 && counts.length === 0) return null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "dshe dshe-panel",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("header", {
+					className: "dshe-panel__head",
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe-panel__heading",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-icon",
+							"aria-hidden": "true",
+							children: "▤"
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "dshe-eyebrow",
+							children: t("result")
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
+							className: "dshe-panel__title",
+							children: t("result")
+						})] })]
+					})
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "dshe-panel__body",
+					children: [counts.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dl", {
+						className: "dshe-stats",
+						children: counts.map((entry) => {
+							const cut = entry.indexOf(":");
+							return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-stat",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: cut > 0 ? entry.slice(0, cut) : entry }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", {
+									style: { fontSize: 12 },
+									children: cut > 0 ? entry.slice(cut + 1).trim().replace(/[{}"]/g, "") : ""
+								})]
+							}, entry);
+						})
+					}), lines.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dl", {
+						className: "dshe-kv",
+						children: lines.map((entry) => {
+							const cut = entry.indexOf(":");
+							return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								style: { display: "contents" },
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("dt", { children: cut > 0 ? entry.slice(0, cut) : t("result") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dd", { children: cut > 0 ? entry.slice(cut + 1).trim() : entry })]
+							}, entry);
+						})
+					})]
+				})]
+			});
+		}
 		// src/client/index.tsx
 		/**
 		* dsh-excel-chat browser half: registers per-tool renderers into the keyed
@@ -8782,7 +9947,8 @@ window.__ModuleLoader__.load({
 		* Editing: the grid is live-editable; committing a cell fills the composer
 		* draft through `inputActions.setDraft` and submits it, so the agent applies
 		* the change via excel_operate.set and re-previews. excel_autofix / excel_task
-		* results render as an old→new repair diff.
+		* results render as an old→new repair diff. Menu examples and insight advice
+		* are one click away from becoming a composer draft.
 		*/
 		/** Tools whose settled result is a cell table (excel_read / excel_preview). */
 		const TABLE_TOOLS = /* @__PURE__ */ new Set(["excel_read", "excel_preview"]);
@@ -8796,24 +9962,24 @@ window.__ModuleLoader__.load({
 		]);
 		/** Tools whose result carries repair diffs (old → new). */
 		const DIFF_TOOLS = /* @__PURE__ */ new Set(["excel_autofix", "excel_task"]);
-		const inject = ["slots", "remote.commands"];
+		/** Tools whose settled result is a workbook-wide find match table. */
+		const FIND_TOOLS = /* @__PURE__ */ new Set(["excel_find"]);
+		const inject = [
+			"slots",
+			"remote.commands",
+			"locale"
+		];
 		const Spreadsheet = window.x_spreadsheet ?? void 0 ?? xspreadsheet_exports;
 		/** Call the command service across both host shapes and return its outcome. */
 		async function runCommand(line, sessionId) {
-			if (commandsRemote === null) throw new Error("命令服务未就绪");
+			if (commandsRemote === null) throw new Error(t("commandNotReady"));
 			const value = "has" in commandsRemote && typeof commandsRemote.has === "function" ? await commandsRemote.execute(line, []) : await commandsRemote.execute(sessionId, line);
 			const result = value.value?.result ?? value.result;
-			if (result === void 0 || typeof result.kind !== "string") throw new Error("命令服务返回了意外的结果");
+			if (result === void 0 || typeof result.kind !== "string") throw new Error(t("commandUnexpected"));
 			return result;
 		}
 		/** Set once by the client plugin body; used by the toolview for in-place edits. */
 		let commandsRemote = null;
-		if (typeof document !== "undefined" && document.querySelector("style[data-plugin=\"dsh-excel-chat\"]") === null) {
-			const style = document.createElement("style");
-			style.dataset.plugin = "dsh-excel-chat";
-			style.textContent = _css_7c2228508ed6_default;
-			document.head.appendChild(style);
-		}
 		function settledText(block) {
 			if (!("kind" in block)) return null;
 			return block.content.map((item) => item.type === "text" ? item.text : JSON.stringify(item)).join("\n") || null;
@@ -8828,7 +9994,11 @@ window.__ModuleLoader__.load({
 			const [initError, setInitError] = (0, react.useState)(null);
 			const [fullscreen, setFullscreen] = (0, react.useState)(false);
 			const [viewportTick, setViewportTick] = (0, react.useState)(0);
-			const layout = (0, react.useMemo)(() => measureSheets(sheets, fullscreen), [sheets, fullscreen]);
+			/** Our own tabs: the library's bottom bar allows browser-only renames/adds. */
+			const [activeIndex, setActiveIndex] = (0, react.useState)(0);
+			const currentIndex = Math.max(0, Math.min(activeIndex, sheets.length - 1));
+			const visibleSheets = (0, react.useMemo)(() => selectSheet(sheets, currentIndex), [sheets, currentIndex]);
+			const layout = (0, react.useMemo)(() => measureSheets(visibleSheets, fullscreen), [visibleSheets, fullscreen]);
 			const viewHeight = fullscreen ? Math.max(320, window.innerHeight - 96) : INLINE_VIEW_HEIGHT;
 			(0, react.useEffect)(() => {
 				if (!fullscreen) return;
@@ -8862,6 +10032,7 @@ window.__ModuleLoader__.load({
 					const built = captureWindowListeners(() => Spreadsheet(el, {
 						mode: editable ? "edit" : "read",
 						showToolbar: false,
+						showBottomBar: false,
 						showGrid: true,
 						row: {
 							len: layout.rows,
@@ -8878,11 +10049,11 @@ window.__ModuleLoader__.load({
 					}));
 					const ss = built.value;
 					listeners = built.listeners;
-					ss.loadData(toGridData(sheets));
+					ss.loadData(toGridData(visibleSheets));
 					if (editable) ss.on("cell-edited", (editedCell, rowIndex, colIndex) => {
-						const sheetName = activeSheetName(ss, sheets);
+						const sheetName = activeSheetName(ss, visibleSheets);
 						const text = editedCell && typeof editedCell === "object" ? String(editedCell.text ?? "") : "";
-						onCellEdited(`${sheetName ?? sheets[0]?.sheet ?? "Sheet1"}!${columnName(Number(colIndex) + 1)}${Number(rowIndex) + 1}`, text, sheetName);
+						onCellEdited(`${sheetName ?? visibleSheets[0]?.sheet ?? "Sheet1"}!${columnName(Number(colIndex) + 1)}${Number(rowIndex) + 1}`, text, sheetName);
 					});
 					scopeGlobalTypingToGrid(listeners, el);
 					keepGridFocusInPlace(el);
@@ -8908,7 +10079,7 @@ window.__ModuleLoader__.load({
 					el.innerHTML = "";
 				};
 			}, [
-				sheets,
+				visibleSheets,
 				editable,
 				fullscreen,
 				viewportTick,
@@ -8916,244 +10087,82 @@ window.__ModuleLoader__.load({
 				layout.cols,
 				viewHeight
 			]);
-			const truncationNotice = layout.truncated ? fullscreen ? `表格较大：已显示前 ${layout.capRows} 行 × ${layout.capCols} 列，已达全屏显示上限` : `表格较大：已显示前 ${layout.capRows} 行 × ${layout.capCols} 列，点「全屏」可看更多（${FULLSCREEN_RENDER_ROWS} 行 × 500 列）` : null;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				style: fullscreen ? {
-					position: "fixed",
-					top: 0,
-					left: 0,
-					right: 0,
-					bottom: 0,
-					zIndex: 9999,
-					background: "#fff",
-					padding: 12,
-					overflow: "hidden"
-				} : void 0,
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						style: {
-							display: "flex",
-							justifyContent: "flex-end",
-							marginBottom: 4
-						},
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => setFullscreen((value) => !value),
-							style: {
-								fontSize: 11,
-								cursor: "pointer"
-							},
-							children: fullscreen ? "退出全屏（Esc）" : "全屏"
-						})
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						ref,
-						style: fullscreen ? { overflow: "hidden" } : {
-							border: "1px solid #d0d7de",
-							borderRadius: 6,
-							overflow: "hidden",
-							minHeight: INLINE_VIEW_HEIGHT
-						}
-					}),
-					truncationNotice !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						style: {
-							fontSize: 11,
-							color: "#92400e",
-							marginTop: 6
-						},
-						children: truncationNotice
-					}),
-					initError !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						style: {
-							fontSize: 11,
-							color: "#b91c1c",
-							marginTop: 6
-						},
-						children: ["网格初始化失败：", initError]
-					})
-				]
+			const truncationNotice = layout.truncated ? fullscreen ? t("gridTruncatedFull", {
+				rows: layout.capRows,
+				cols: layout.capCols
+			}) : t("gridTruncatedInline", {
+				rows: layout.capRows,
+				cols: layout.capCols,
+				fullRows: FULLSCREEN_RENDER_ROWS,
+				fullCols: 500
+			}) : null;
+			const chrome = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "dshe-grid-bar",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "dshe-flow",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "dshe-pill dshe-pill--accent",
+						children: t("sheetCount", { count: sheets.length })
+					}), editable && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "dshe-pill",
+						children: t("editable")
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					className: "dshe-btn",
+					"aria-expanded": fullscreen,
+					onClick: () => setFullscreen((value) => !value),
+					children: t(fullscreen ? "exitFullscreen" : "fullscreen")
+				})]
+			});
+			const tabs = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: "dshe-sheet-tabs",
+				role: "tablist",
+				"aria-label": t("sheets"),
+				children: sheets.map((sheet, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					role: "tab",
+					"aria-selected": index === currentIndex,
+					className: `dshe-sheet-tab${index === currentIndex ? " dshe-sheet-tab--active" : ""}`,
+					onClick: () => setActiveIndex(index),
+					children: sheet.sheet
+				}, `${index}:${sheet.sheet}`))
+			});
+			const grid = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+				chrome,
+				tabs,
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					ref,
+					className: `dshe-grid-frame${fullscreen ? "" : " dshe-grid-frame--inline"}`
+				}),
+				truncationNotice !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+					className: "dshe-status dshe-status--warn",
+					role: "status",
+					children: ["▲ ", truncationNotice]
+				}),
+				initError !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+					className: "dshe-status dshe-status--error",
+					role: "status",
+					children: ["✕ ", t("gridInitFailed", { message: initError })]
+				})
+			] });
+			return fullscreen ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: "dshe dshe-overlay",
+				children: grid
+			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: "dshe-grid-shell",
+				children: grid
 			});
 		}
-		/** M3: render repair diffs (old → new) from excel_autofix / excel_task results. */
-		function DiffFromResult(result) {
-			const record = result;
-			const repairs = Array.isArray(record.repairs) ? record.repairs : [];
-			const rows = [];
-			for (const repair of repairs) {
-				if (typeof repair.id !== "string") continue;
-				rows.push({
-					id: repair.id,
-					old: String(repair.oldValue ?? ""),
-					next: String(repair.newValue ?? "")
-				});
-			}
-			const stepRows = [];
-			if (Array.isArray(record.steps)) for (const step of record.steps) {
-				const validation = step.validation;
-				if (validation) stepRows.push(`${String(step.name ?? "")}: 修复前 ${String(validation.before ?? "?")} 异常 → 修复后 ${String(validation.after ?? "?")}（修复 ${String(validation.fixed ?? 0)} 处）`);
-			}
-			const lines = [];
-			if (typeof record.message === "string") lines.push(record.message);
-			if (typeof record.repairedPath === "string") lines.push(`输出：${record.repairedPath}`);
-			if (typeof record.outputPath === "string") lines.push(`输出：${record.outputPath}`);
-			const nodes = [];
-			if (lines.length > 0) nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-				style: {
-					fontSize: 12,
-					whiteSpace: "pre-wrap",
-					margin: "0 0 8px"
-				},
-				children: lines.join("\n")
-			}, "msg"));
-			if (stepRows.length > 0) nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-				style: {
-					fontSize: 12,
-					whiteSpace: "pre-wrap",
-					margin: "0 0 8px"
-				},
-				children: stepRows.join("\n")
-			}, "steps"));
-			if (rows.length > 0) {
-				const cellStyle = (header) => ({
-					border: "1px solid #ddd",
-					padding: "4px 8px",
-					textAlign: "left",
-					fontSize: 12,
-					background: header ? "#f3f4f6" : void 0
-				});
-				nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
-					style: {
-						borderCollapse: "collapse",
-						width: "100%"
-					},
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tr", { children: [
-						"单元格",
-						"修复前",
-						"修复后"
-					].map((label) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
-						style: cellStyle(true),
-						children: label
-					}, label)) }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: rows.map((row) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
-							style: cellStyle(false),
-							children: row.id
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
-							style: {
-								...cellStyle(false),
-								textDecoration: "line-through",
-								color: "#b91c1c"
-							},
-							children: row.old
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
-							style: {
-								...cellStyle(false),
-								color: "#15803d"
-							},
-							children: row.next
-						})
-					] }, row.id)) })]
-				}, "diff"));
-			}
-			return nodes.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: nodes }) : null;
-		}
-		/** Rendered capability menu for excel_menu results. */
-		function MenuFromResult(result) {
-			const record = result;
-			const items = (Array.isArray(record.suggestions) ? record.suggestions : []).map((suggestion, index) => ({
-				id: String(suggestion.id ?? index + 1),
-				title: String(suggestion.title ?? ""),
-				description: String(suggestion.description ?? ""),
-				example: String(suggestion.example ?? "")
-			})).filter((item) => item.title !== "");
-			const summary = typeof record.summary === "string" ? record.summary : "";
-			const nodes = [];
-			if (summary) nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-				style: {
-					fontSize: 12,
-					whiteSpace: "pre-wrap",
-					margin: "0 0 8px"
-				},
-				children: summary
-			}, "summary"));
-			nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("ol", {
-				style: {
-					margin: 0,
-					paddingLeft: 18,
-					fontSize: 12
-				},
-				children: items.map((item) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-					style: { marginBottom: 6 },
-					children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							style: { fontWeight: 600 },
-							children: item.title
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							style: { color: "#6b7280" },
-							children: item.description
-						}),
-						item.example && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							style: {
-								color: "#2563eb",
-								fontFamily: "monospace"
-							},
-							children: ["例：", item.example]
-						})
-					]
-				}, item.id))
-			}, "menu"));
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: nodes });
-		}
-		/** Rendered findings list for excel_insight results. */
-		function InsightFromResult(result) {
-			const record = result;
-			const sheets = Array.isArray(record.sheets) ? record.sheets : [];
-			const findings = [];
-			for (const sheet of sheets) {
-				const list = Array.isArray(sheet.findings) ? sheet.findings : [];
-				for (const finding of list) findings.push({
-					severity: String(finding.severity ?? "info"),
-					message: String(finding.message ?? "")
-				});
-			}
-			const suggestions = Array.isArray(record.suggestions) ? record.suggestions : [];
-			const nodes = [];
-			if (typeof record.summary === "string") nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-				style: {
-					fontSize: 12,
-					whiteSpace: "pre-wrap",
-					margin: "0 0 8px"
-				},
-				children: record.summary
-			}, "summary"));
-			for (const finding of findings) {
-				const color = finding.severity === "alert" ? "#b91c1c" : finding.severity === "warn" ? "#b45309" : "#1f2937";
-				nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					style: {
-						fontSize: 12,
-						color,
-						marginBottom: 4
-					},
-					children: ["• ", finding.message]
-				}, finding.message));
-			}
-			if (suggestions.length > 0) nodes.push(/* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-				style: {
-					fontSize: 12,
-					whiteSpace: "pre-wrap",
-					margin: "8px 0 0"
-				},
-				children: suggestions.join("\n")
-			}, "suggestions"));
-			return nodes.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: nodes }) : null;
-		}
-		/** Toolview for one excel_* tool: spreadsheet grid, repair diff, or summary. */
+		/** Toolview for one excel_* tool: spreadsheet grid, report card, or fallback. */
 		function ExcelToolView(props) {
-			const { toolName, block, inputActions } = props;
+			const { toolName, block, inputActions, openFile } = props;
 			const [savedNote, setSavedNote] = (0, react.useState)(null);
 			const [dataVersion, setDataVersion] = (0, react.useState)(0);
+			/** Local display values kept after an in-place edit so undo can restore them. */
+			const [overrides, setOverrides] = (0, react.useState)({});
+			/** The last in-place edit; `/excel-undo` reverts exactly one edit. */
+			const undoTarget = (0, react.useRef)(null);
 			const text = settledText(block);
 			/**
 			* Parse once per result, not once per render.
@@ -9172,8 +10181,14 @@ window.__ModuleLoader__.load({
 					return null;
 				}
 			}, [text]);
+			(0, react.useEffect)(() => {
+				setOverrides({});
+			}, [text]);
+			const parsedSheets = parsed !== null && typeof parsed === "object" && Array.isArray(parsed.sheets) ? parsed.sheets : null;
+			const displaySheets = (0, react.useMemo)(() => parsedSheets === null ? null : applyCellOverrides(parsedSheets, overrides), [parsedSheets, overrides]);
 			if (text === null) return null;
 			const canEdit = TABLE_TOOLS.has(toolName) && typeof inputActions?.setDraft === "function";
+			const useText = typeof inputActions?.setDraft === "function" ? (value) => inputActions.setDraft(value) : void 0;
 			if (TABLE_TOOLS.has(toolName) && parsed !== null) {
 				const value = parsed;
 				if (Array.isArray(value.sheets) && value.sheets.length > 0) {
@@ -9184,15 +10199,18 @@ window.__ModuleLoader__.load({
 						if (sheetName === null) {
 							setSavedNote({
 								kind: "error",
-								text: "当前工作表无法对应到文件里的表（可能被改名或新建），改动未提交；请切回原有工作表。"
+								text: t("sheetMismatch")
 							});
 							return;
 						}
 						if (!inPlace || !filePath) {
 							if (!newValue) return;
-							const instruction = `请把 ${cellId} 的值改成 ${newValue}，用 excel_operate 的 set 执行，完成后用 excel_read 重新预览并回复“完成”。`;
-							inputActions.setDraft(instruction);
-							inputActions.submit();
+							const instruction = t("setInstruction", {
+								cell: cellId,
+								value: newValue
+							});
+							inputActions?.setDraft?.(instruction);
+							inputActions?.submit?.();
 							return;
 						}
 						try {
@@ -9201,18 +10219,23 @@ window.__ModuleLoader__.load({
 								cell: cellId,
 								value: newValue
 							})}`, String(props.sessionId));
-							if (result.kind === "success") setSavedNote({
-								kind: "success",
-								text: `已就地保存：${result.text ?? `${cellId} = ${newValue}`}`
-							});
-							else setSavedNote({
+							if (result.kind === "success") {
+								undoTarget.current = {
+									id: cellId,
+									previous: findCellText(displaySheets ?? value.sheets ?? [], cellId)
+								};
+								setSavedNote({
+									kind: "success",
+									text: t("savedInPlace", { message: result.text ?? `${cellId} = ${newValue}` })
+								});
+							} else setSavedNote({
 								kind: "error",
-								text: `保存失败：${result.text ?? "未知错误"}`
+								text: t("saveFailed", { message: result.text ?? t("unknownError") })
 							});
 						} catch (error) {
 							setSavedNote({
 								kind: "error",
-								text: `保存失败：${error instanceof Error ? error.message : String(error)}`
+								text: t("saveFailed", { message: error instanceof Error ? error.message : String(error) })
 							});
 						}
 					};
@@ -9221,79 +10244,83 @@ window.__ModuleLoader__.load({
 						try {
 							const result = await runCommand(`/excel-undo ${JSON.stringify({ path: filePath })}`, String(props.sessionId));
 							if (result.kind === "success") {
+								const target = undoTarget.current;
+								if (target !== null) {
+									setOverrides((current) => ({
+										...current,
+										[target.id]: target.previous
+									}));
+									undoTarget.current = null;
+								}
 								setDataVersion((version) => version + 1);
 								setSavedNote({
 									kind: "success",
-									text: `已回滚：${result.text ?? ""}`
+									text: t("rolledBack", { message: result.text ?? "" })
 								});
 							} else setSavedNote({
 								kind: "error",
-								text: `回滚失败：${result.text ?? "未知错误"}`
+								text: t("rollbackFailed", { message: result.text ?? t("unknownError") })
 							});
 						} catch (error) {
 							setSavedNote({
 								kind: "error",
-								text: `回滚失败：${error instanceof Error ? error.message : String(error)}`
+								text: t("rollbackFailed", { message: error instanceof Error ? error.message : String(error) })
 							});
 						}
 					};
-					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SpreadsheetView, {
-							sheets: value.sheets,
-							editable: canEdit || inPlace,
-							onCellEdited: commitEdit
-						}, dataVersion),
-						savedNote !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							style: {
-								fontSize: 11,
-								color: savedNote.kind === "success" ? "#15803d" : "#b91c1c",
-								marginTop: 6
-							},
-							children: savedNote.text
-						}),
-						(canEdit || inPlace) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							style: {
-								fontSize: 11,
-								color: "#6b7280",
-								marginTop: 6
-							},
-							children: [inPlace ? "改完回车 = 就地保存本地文件（自动备份 .bak，可撤销）" : "改完回车：变更会通过对话让 agent 执行 set 并重新预览", inPlace && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => {
-									rollback();
-								},
-								style: {
-									marginLeft: 10,
-									fontSize: 11,
-									cursor: "pointer"
-								},
-								children: "撤销本次修改"
-							})]
-						})
-					] });
+					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "dshe",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SpreadsheetView, {
+								sheets: displaySheets ?? value.sheets,
+								editable: canEdit || inPlace,
+								onCellEdited: commitEdit
+							}, dataVersion),
+							savedNote !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+								className: `dshe-status dshe-status--${savedNote.kind}`,
+								role: "status",
+								children: [
+									savedNote.kind === "success" ? "✓" : "✕",
+									" ",
+									savedNote.text
+								]
+							}),
+							(canEdit || inPlace) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "dshe-grid-bar",
+								style: { marginTop: 6 },
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "dshe-note",
+									children: t(inPlace ? "inPlaceSave" : "inlineSave")
+								}), inPlace && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: "dshe-btn",
+									onClick: () => {
+										rollback();
+									},
+									children: t("undo")
+								})]
+							})
+						]
+					});
 				}
 				if (typeof value.markdown === "string") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-					style: {
-						fontSize: 12,
-						overflow: "auto",
-						whiteSpace: "pre-wrap",
-						maxHeight: 720
-					},
+					className: "dshe dshe-fallback",
 					children: value.markdown
 				});
 			}
-			if (DIFF_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") {
-				const diff = DiffFromResult(parsed);
-				if (diff !== null) return diff;
-			}
-			if (toolName === "excel_menu" && parsed !== null && typeof parsed === "object") {
-				const menu = MenuFromResult(parsed);
-				if (menu !== null) return menu;
-			}
-			if (toolName === "excel_insight" && parsed !== null && typeof parsed === "object") {
-				const insight = InsightFromResult(parsed);
-				if (insight !== null) return insight;
-			}
+			if (DIFF_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(DiffView, {
+				data: parsed,
+				openFile: typeof openFile === "function" ? (path) => openFile(path) : void 0
+			});
+			if (toolName === "excel_menu" && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(MenuView, {
+				data: parsed,
+				useText
+			});
+			if (toolName === "excel_insight" && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(InsightView, {
+				data: parsed,
+				useText
+			});
+			if (FIND_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(FindView, { data: parsed });
 			if (SUMMARY_TOOLS.has(toolName) && parsed !== null && typeof parsed === "object") {
 				const record = parsed;
 				const lines = [
@@ -9303,30 +10330,44 @@ window.__ModuleLoader__.load({
 					"repairedPath"
 				].filter((key) => typeof record[key] === "string").map((key) => `${key}: ${String(record[key])}`);
 				const counts = ["before", "after"].filter((key) => record[key] && typeof record[key] === "object").map((key) => `${key}: ${JSON.stringify(record[key])}`);
-				if (lines.length > 0 || counts.length > 0) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-					style: {
-						fontSize: 12,
-						overflow: "auto",
-						whiteSpace: "pre-wrap",
-						maxHeight: 720
-					},
-					children: [...lines, ...counts].join("\n")
+				const summary = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SummaryView, {
+					lines,
+					counts
 				});
+				if (summary !== null) return summary;
 			}
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("pre", {
-				style: {
-					fontSize: 12,
-					overflow: "auto",
-					whiteSpace: "pre-wrap",
-					maxHeight: 720
-				},
+				className: "dshe dshe-fallback",
 				children: text
 			});
 		}
 		/** Client plugin body: register the excel_* toolviews into the details column. */
 		function apply(ctx) {
 			commandsRemote = ctx.get("remote.commands") ?? null;
-			for (const tool of [...TABLE_TOOLS, ...SUMMARY_TOOLS]) ctx.effect(() => ctx.slots.inject("tool.call.toolview", () => ctx.slots.register({
+			if (ctx.locale !== void 0) {
+				const locale = ctx.locale;
+				ctx.effect(() => locale.register(LOCALE_NS, "zh", LOCALE_DICTS.zh), `${LOCALE_NS}: zh`);
+				ctx.effect(() => locale.register(LOCALE_NS, "en", LOCALE_DICTS.en), `${LOCALE_NS}: en`);
+				setTranslator(locale.bind(LOCALE_NS));
+				ctx.effect(() => () => setTranslator(), `${LOCALE_NS}: unbind`);
+			} else setTranslator();
+			const sheets = document.createElement("style");
+			sheets.dataset.plugin = "dsh-excel-chat";
+			sheets.textContent = _css_7c2228508ed6_default;
+			document.head.appendChild(sheets);
+			const views = document.createElement("style");
+			views.dataset.plugin = "dsh-excel-chat-views";
+			views.textContent = TOOLVIEW_CSS;
+			document.head.appendChild(views);
+			ctx.effect(() => () => {
+				sheets.remove();
+				views.remove();
+			}, "dsh-excel-chat: styles");
+			for (const tool of [
+				...TABLE_TOOLS,
+				...SUMMARY_TOOLS,
+				...FIND_TOOLS
+			]) ctx.effect(() => ctx.slots.inject("tool.call.toolview", () => ctx.slots.register({
 				name: "tool.call.toolview",
 				key: tool
 			}, ExcelToolView)), `dsh-excel-chat: toolview ${tool}`);

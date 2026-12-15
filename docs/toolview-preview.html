@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>excel_* 工具视图预览</title>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #eff1f4; }
+  .demo { margin: 0 auto; padding: 20px; max-width: 760px; display: grid; gap: 18px; }
+  .demo.light { color-scheme: light; --dsw-alias-bg-base:#ffffff; --dsw-alias-bg-layer-1:#ffffff; --dsw-alias-bg-layer-2:#f6f8fa; --dsw-alias-bg-overlay:#ffffff; --dsw-alias-border-l1:#d0d7de; --dsw-alias-border-l2:#afb8c1; --dsw-alias-brand-primary:#0969da; --dsw-alias-label-primary:#1f2328; --dsw-alias-label-secondary:#656d76; --dsw-alias-state-error-primary:#cf222e; --dsw-alias-state-idle-primary:#8c959f; --dsw-alias-state-success-primary:#1a7f37; --dsw-alias-state-warn-primary:#9a6700; }
+  .demo.dark { color-scheme: dark; --dsw-alias-bg-base:#0d1117; --dsw-alias-bg-layer-1:#161b22; --dsw-alias-bg-layer-2:#21262d; --dsw-alias-bg-overlay:#1c2128; --dsw-alias-border-l1:#30363d; --dsw-alias-border-l2:#484f58; --dsw-alias-brand-primary:#4493f8; --dsw-alias-label-primary:#e6edf3; --dsw-alias-label-secondary:#9198a1; --dsw-alias-state-error-primary:#f85149; --dsw-alias-state-idle-primary:#6e7681; --dsw-alias-state-success-primary:#3fb950; --dsw-alias-state-warn-primary:#d29922; }
+  .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; align-items: center; padding: 10px 20px; background: #24292f; color: #fff; }
+  .toolbar button { padding: 5px 12px; border-radius: 6px; border: 1px solid #6e7681; background: #30363d; color: #fff; cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { background: #4493f8; border-color: #4493f8; }
+  .demo-grid { width: 100%; border-collapse: collapse; font: 12px/1.4 system-ui; color: #1f2328; background: #fff; }
+  .demo-grid th, .demo-grid td { border-right: 1px solid #d0d7de; border-bottom: 1px solid #d0d7de; padding: 5px 8px; text-align: left; min-width: 70px; }
+  .demo-grid thead th { background: #f6f8fa; color: #656d76; font-weight: 500; }
+  .demo-grid tbody th { background: #f6f8fa; color: #656d76; font-weight: 500; }
+  .demo-grid td.sel { outline: 2px solid #0969da; outline-offset: -2px; }
+  
+.dshe {
+  color-scheme: light dark;
+  --dshe-bg: var(--dsw-alias-bg-layer-1, #ffffff);
+  --dshe-bg-subtle: var(--dsw-alias-bg-layer-2, #f6f8fa);
+  --dshe-bg-raised: var(--dsw-alias-bg-overlay, var(--dshe-bg));
+  --dshe-border: var(--dsw-alias-border-l1, #d0d7de);
+  --dshe-border-strong: var(--dsw-alias-border-l2, #afb8c1);
+  --dshe-text: var(--dsw-alias-label-primary, #1f2328);
+  --dshe-muted: var(--dsw-alias-label-secondary, #656d76);
+  --dshe-accent: var(--dsw-alias-brand-primary, #0969da);
+  --dshe-success: var(--dsw-alias-state-success-primary, #1a7f37);
+  --dshe-warn: var(--dsw-alias-state-warn-primary, #9a6700);
+  --dshe-error: var(--dsw-alias-state-error-primary, #cf222e);
+  --dshe-radius: 10px;
+  --dshe-gap: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dshe-text);
+  container-type: inline-size;
+}
+
+.dshe *, .dshe *::before, .dshe *::after { box-sizing: border-box; }
+.dshe :where(button, code, a) { font: inherit; }
+
+.dshe :where(button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--dshe-accent);
+  outline-offset: 2px;
+}
+
+.dshe-panel {
+  background: var(--dshe-bg);
+  border: 1px solid var(--dshe-border);
+  border-radius: var(--dshe-radius);
+  overflow: hidden;
+}
+
+.dshe-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--dshe-border);
+  background: var(--dshe-bg-subtle);
+}
+
+.dshe-panel__heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+.dshe-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  flex: none;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--dshe-accent) 14%, transparent);
+  color: var(--dshe-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dshe-eyebrow {
+  display: block;
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--dshe-muted);
+}
+
+.dshe-panel__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.dshe-panel__body { padding: 10px 12px; display: grid; gap: var(--dshe-gap); }
+.dshe-panel__body > :first-child { margin-block-start: 0; }
+.dshe-panel__body > :last-child { margin-block-end: 0; }
+
+.dshe-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 999px;
+  background: var(--dshe-bg-subtle);
+  color: var(--dshe-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dshe-pill--accent { color: var(--dshe-accent); border-color: color-mix(in oklab, var(--dshe-accent) 35%, var(--dshe-border)); }
+.dshe-pill--success { color: var(--dshe-success); border-color: color-mix(in oklab, var(--dshe-success) 35%, var(--dshe-border)); }
+.dshe-pill--warn { color: var(--dshe-warn); border-color: color-mix(in oklab, var(--dshe-warn) 35%, var(--dshe-border)); }
+.dshe-pill--error { color: var(--dshe-error); border-color: color-mix(in oklab, var(--dshe-error) 35%, var(--dshe-border)); }
+
+.dshe-btn {
+  min-block-size: 24px;
+  padding: 3px 9px;
+  border: 1px solid var(--dshe-border-strong);
+  border-radius: 6px;
+  background: var(--dshe-bg);
+  color: var(--dshe-text);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dshe-btn:hover { background: var(--dshe-bg-subtle); border-color: var(--dshe-accent); box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+.dshe-btn:active { scale: .97; }
+.dshe-btn--primary { background: var(--dshe-accent); border-color: var(--dshe-accent); color: var(--dsw-alias-bg-base, #fff); }
+.dshe-btn--primary:hover { filter: brightness(1.08); background: var(--dshe-accent); }
+.dshe-btn--quiet { border-color: transparent; color: var(--dshe-muted); }
+
+.dshe-sheets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dshe-sheet {
+  padding: 7px 9px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 7px;
+  background: var(--dshe-bg-subtle);
+  font-size: 12px;
+}
+.dshe-sheet__name { font-weight: 650; color: var(--dshe-accent); }
+.dshe-sheet__meta { color: var(--dshe-muted); }
+
+.dshe-menu { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; counter-reset: none; }
+.dshe-menu__item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: start;
+  padding: 9px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  background: var(--dshe-bg);
+}
+.dshe-menu__item:hover { border-color: var(--dshe-accent); }
+.dshe-menu__num {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 6px;
+  background: var(--dshe-bg-subtle);
+  border: 1px solid var(--dshe-border);
+  color: var(--dshe-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.dshe-menu__title { font-weight: 650; }
+.dshe-menu__desc { color: var(--dshe-muted); font-size: 12px; margin: 2px 0 0; }
+.dshe-code {
+  display: block;
+  margin-block-start: 5px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: var(--dshe-bg-subtle);
+  border: 1px solid var(--dshe-border);
+  color: var(--dshe-accent);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.dshe-note { margin: 0; color: var(--dshe-muted); font-size: 11px; }
+
+.dshe-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 7px; margin: 0; }
+.dshe-stat {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dshe-border);
+  background: var(--dshe-bg-subtle);
+}
+.dshe-stat dt { color: var(--dshe-muted); font-size: 10px; }
+.dshe-stat dd { margin: 2px 0 0; font-size: 18px; font-weight: 700; line-height: 1; }
+.dshe-stat--error dd { color: var(--dshe-error); }
+.dshe-stat--warn dd { color: var(--dshe-warn); }
+.dshe-stat--success dd { color: var(--dshe-success); }
+
+.dshe-group { border: 1px solid var(--dshe-border); border-radius: 8px; overflow: hidden; }
+.dshe-group > summary {
+  padding: 7px 9px;
+  background: var(--dshe-bg-subtle);
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 12px;
+}
+.dshe-group[open] > summary { border-bottom: 1px solid var(--dshe-border); }
+.dshe-findings { list-style: none; margin: 0; padding: 4px 9px 8px; display: grid; gap: 6px; }
+.dshe-finding { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; align-items: baseline; font-size: 12px; }
+.dshe-sev {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.dshe-sev--alert { color: var(--dshe-error); }
+.dshe-sev--warn { color: var(--dshe-warn); }
+.dshe-sev--info { color: var(--dshe-accent); }
+.dshe-empty { color: var(--dshe-muted); font-size: 12px; margin: 0; }
+
+.dshe-actions { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.dshe-action {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.dshe-action__label { min-width: 0; overflow-wrap: anywhere; }
+
+/* The receipt is a sibling live region, never a child of the button: button
+   contents are presentational to screen readers. Opacity keeps it announced. */
+.dshe-use { position: relative; display: inline-flex; flex: none; }
+.dshe-use__tip {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 3px);
+  z-index: 1;
+  padding: 2px 6px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-overlay, var(--dshe-bg));
+  color: var(--dshe-success);
+  font-size: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.dshe-use__tip[data-visible] { opacity: 1; }
+
+.dshe-flow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dshe-flow__arrow { color: var(--dshe-muted); font-size: 16px; }
+.dshe-flow__box {
+  display: grid;
+  gap: 2px;
+  padding: 7px 11px;
+  min-width: 92px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  background: var(--dshe-bg-subtle);
+}
+.dshe-flow__box strong { font-size: 17px; line-height: 1; }
+.dshe-flow__label { color: var(--dshe-muted); font-size: 10px; }
+
+.dshe-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: 320px;
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  container-type: inline-size;
+}
+.dshe-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.dshe-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--dshe-bg-subtle);
+  text-align: left;
+  font-weight: 650;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--dshe-border);
+  white-space: nowrap;
+}
+.dshe-table tbody th, .dshe-table td { padding: 6px 9px; border-bottom: 1px solid var(--dshe-border); vertical-align: top; }
+.dshe-table tbody tr:last-child > * { border-bottom: 0; }
+.dshe-table tbody th { font-weight: 600; white-space: nowrap; }
+.dshe-old { color: var(--dshe-error); text-decoration: line-through; }
+.dshe-new { color: var(--dshe-success); font-weight: 600; }
+.dshe-kind { color: var(--dshe-muted); font-size: 10px; margin-inline-start: 5px; }
+.dshe-file { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dshe-muted); }
+.dshe-file button { padding: 0; border: 0; background: none; color: var(--dshe-accent); cursor: pointer; text-decoration: underline; }
+.dshe-steps { margin: 0; padding-inline-start: 18px; display: grid; gap: 3px; font-size: 12px; color: var(--dshe-muted); }
+
+.dshe-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--dshe-bg-subtle);
+  border: 1px solid var(--dshe-border);
+  color: var(--dshe-muted);
+  font-size: 11px;
+}
+.dshe-status--success { color: var(--dshe-success); border-color: color-mix(in oklab, var(--dshe-success) 35%, var(--dshe-border)); }
+.dshe-status--error { color: var(--dshe-error); border-color: color-mix(in oklab, var(--dshe-error) 35%, var(--dshe-border)); }
+.dshe-status--warn { color: var(--dshe-warn); border-color: color-mix(in oklab, var(--dshe-warn) 35%, var(--dshe-border)); }
+
+.dshe-fallback { margin: 0; overflow: auto; white-space: pre-wrap; font-size: 12px; max-block-size: 480px; }
+.dshe-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 12px; }
+.dshe-kv dt { color: var(--dshe-muted); font-weight: 650; }
+.dshe-kv dd { margin: 0; overflow-wrap: anywhere; }
+
+.dshe-grid-shell { display: grid; gap: 6px; }
+.dshe-grid-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dshe-grid-frame {
+  border: 1px solid var(--dshe-border);
+  border-radius: 8px;
+  overflow: hidden;
+  /* The library paints its cells on a canvas from its own (light) palette.
+     Keep that document surface in one scheme instead of letting it inherit a
+     dark text color over a light canvas. The surrounding chrome still follows
+     the host theme. */
+  color-scheme: light;
+  min-block-size: 300px;
+  background: var(--dshe-bg);
+}
+.dshe-grid-frame--inline { min-block-size: 560px; }
+.dshe-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  background: var(--dsw-alias-bg-base, #fff);
+}
+.dshe-overlay .dshe-grid-frame { min-block-size: 0; }
+
+@container (max-width: 520px) {
+  .dshe-menu__item { grid-template-columns: 22px minmax(0, 1fr); }
+  .dshe-menu__item > .dshe-use { grid-column: 2; justify-self: start; }
+  .dshe-panel__head { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dshe-btn { transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }
+  .dshe-use__tip { transition: opacity .15s ease; }
+}
+
+@media (forced-colors: active) {
+  .dshe-panel, .dshe-sheet, .dshe-menu__item, .dshe-stat, .dshe-group,
+  .dshe-action, .dshe-table-wrap, .dshe-status, .dshe-grid-frame {
+    border-color: CanvasText;
+  }
+  .dshe-code, .dshe-old, .dshe-new, .dshe-sev, .dshe-pill { color: CanvasText; }
+  .dshe-old { text-decoration: line-through; }
+}
+
+</style></head>
+<body>
+<div class="toolbar"><strong>excel_* 工具视图预览</strong><span>精确还原组件样式，切换主题查看亮/暗效果</span>
+  <button type="button" data-theme="light" aria-pressed="true">浅色</button><button type="button" data-theme="dark" aria-pressed="false">深色</button>
+</div>
+<main class="demo light" id="demo">
+  <section><h2 style="font-size:13px;color:#656d76;margin:0 0 6px">能力清单 · excel_menu</h2>
+<div class="dshe dshe-panel">
+  <header class="dshe-panel__head"><div class="dshe-panel__heading">
+    <span class="dshe-icon" aria-hidden="true">☆</span><div><span class="dshe-eyebrow">Workbench</span><h3 class="dshe-panel__title">能力清单</h3></div>
+  </div><div class="dshe-flow"><span class="dshe-pill dshe-pill--accent">9 项可执行</span></div></header>
+  <div class="dshe-panel__body">
+    <ul class="dshe-sheets">
+      <li class="dshe-sheet"><span class="dshe-sheet__name">订单</span><span class="dshe-sheet__meta">：6 行数据，5 列，表头：区域 / 产品 / 数量 / 单价 / 金额，含 6 个公式，有 7 处空值</span></li>
+      <li class="dshe-sheet"><span class="dshe-sheet__name">经营报表</span><span class="dshe-sheet__meta">：2 行数据，4 列，表头：区域 / 金额 合计 / 台数 / 合计，含 4 个公式，有 4 处空值</span></li>
+    </ul>
+    <ol class="dshe-menu">
+      <li class="dshe-menu__item"><span class="dshe-menu__num" aria-hidden="true">1</span><div><div class="dshe-menu__title">补空值</div><p class="dshe-menu__desc">空值填充：固定值 / 向上取最近值 / 向左取最近值。</p><code class="dshe-code">把 订单 的区域空值填 0</code></div><span class="dshe-use"><button class="dshe-btn" type="button" title="把 订单 的区域空值填 0">填入对话</button><span class="dshe-use__tip" role="status"></span></span></li>
+      <li class="dshe-menu__item"><span class="dshe-menu__num" aria-hidden="true">2</span><div><div class="dshe-menu__title">数据清洗</div><p class="dshe-menu__desc">去重、补空值、删空行空列、去空格、大小写、分列。</p><code class="dshe-code">把 订单 按“区域”去重，名称去掉首尾空格</code></div><span class="dshe-use"><button class="dshe-btn" type="button" title="把 订单 按“区域”去重，名称去掉首尾空格">填入对话</button><span class="dshe-use__tip" role="status"></span></span></li>
+      <li class="dshe-menu__item"><span class="dshe-menu__num" aria-hidden="true">3</span><div><div class="dshe-menu__title">公式体检 + 自愈</div><p class="dshe-menu__desc">检查公式有没有被弄坏，不对的自动修复并复验。</p><code class="dshe-code">检查 订单 的公式有没有错，不对的修掉</code></div><span class="dshe-use"><button class="dshe-btn" type="button" title="检查 订单 的公式有没有错，不对的修掉">填入对话</button><span class="dshe-use__tip" role="status"></span></span></li>
+    </ol>
+    <p class="dshe-note">直接回复编号，或把示例话术发给我即可；做完不满意可以用 excel_undo 回滚。</p>
+  </div>
+</div></section>
+  <section><h2 style="font-size:13px;color:#656d76;margin:0 0 6px">数据洞察 · excel_insight</h2>
+<div class="dshe dshe-panel">
+  <header class="dshe-panel__head"><div class="dshe-panel__heading">
+    <span class="dshe-icon" aria-hidden="true">◈</span><div><span class="dshe-eyebrow">Data insight</span><h3 class="dshe-panel__title">数据洞察</h3></div>
+  </div><div class="dshe-flow"><span class="dshe-pill dshe-pill--error">2 重点</span><span class="dshe-pill dshe-pill--warn">2 提醒</span></div></header>
+  <div class="dshe-panel__body">
+    <dl class="dshe-stats">
+      <div class="dshe-stat"><dt>工作表</dt><dd>2</dd></div><div class="dshe-stat dshe-stat--error"><dt>重点</dt><dd>2</dd></div>
+      <div class="dshe-stat dshe-stat--warn"><dt>提醒</dt><dd>2</dd></div><div class="dshe-stat"><dt>信息</dt><dd>2</dd></div>
+    </dl>
+    <details class="dshe-group" open><summary>订单 · 4 条发现</summary>
+      <ul class="dshe-findings">
+        <li class="dshe-finding"><span class="dshe-sev dshe-sev--warn"><span aria-hidden="true">▲</span>提醒</span><span>订单!C（数量） 有 1 个空值（17%）。</span></li>
+        <li class="dshe-finding"><span class="dshe-sev dshe-sev--alert"><span aria-hidden="true">!</span>重点</span><span>订单!E（金额） 有 6 个空值（100%）。</span></li>
+        <li class="dshe-finding"><span class="dshe-sev dshe-sev--info"><span aria-hidden="true">i</span>信息</span><span>订单 含 6 个公式，可运行 excel_autofix 体检并修复。</span></li>
+      </ul>
+    </details>
+    <div><p class="dshe-note" style="margin-bottom:5px">建议下一步</p><ul class="dshe-actions">
+      <li class="dshe-action"><span class="dshe-action__label" title="把 订单 的 金额 空值填 0">补 金额 空值</span><span class="dshe-use"><button class="dshe-btn" type="button" title="把 订单 的 金额 空值填 0">填入对话</button><span class="dshe-use__tip" role="status"></span></span></li>
+      <li class="dshe-action"><span class="dshe-action__label" title="检查 订单 的公式有没有错，不对的修掉">体检公式</span><span class="dshe-use"><button class="dshe-btn" type="button" title="检查 订单 的公式有没有错，不对的修掉">填入对话</button><span class="dshe-use__tip" role="status"></span></span></li>
+    </ul></div>
+  </div>
+</div></section>
+  <section><h2 style="font-size:13px;color:#656d76;margin:0 0 6px">公式体检与自动修复 · excel_autofix</h2>
+<div class="dshe dshe-panel">
+  <header class="dshe-panel__head"><div class="dshe-panel__heading">
+    <span class="dshe-icon" aria-hidden="true">✓</span><div><span class="dshe-eyebrow">Formula health</span><h3 class="dshe-panel__title">公式体检与自动修复</h3></div>
+  </div><div class="dshe-flow"><span class="dshe-pill dshe-pill--accent">健康分 92</span><span class="dshe-pill">修复 1 处</span></div></header>
+  <div class="dshe-panel__body">
+    <p class="dshe-note" style="white-space:pre-wrap">体检：修复前 1 个异常，修复后 0 个。
+已修复 1 处：订单!E5</p>
+    <div class="dshe-flow">
+      <div class="dshe-flow__box"><strong>1</strong><span class="dshe-flow__label">修复前异常</span></div>
+      <span class="dshe-flow__arrow" aria-hidden="true">→</span>
+      <div class="dshe-flow__box dshe-stat--success"><strong>0</strong><span class="dshe-flow__label">修复后异常</span></div>
+      <span class="dshe-pill dshe-pill--success" role="status">✓ 公式一致</span>
+    </div>
+    <div class="dshe-table-wrap" role="region" aria-label="公式修复前后对照" tabindex="0"><table class="dshe-table">
+      <thead><tr><th scope="col">单元格</th><th scope="col">修复前</th><th scope="col">修复后</th></tr></thead>
+      <tbody><tr><th scope="row">订单!E5<span class="dshe-kind">formula</span></th><td><code class="dshe-old">=C5*D4</code></td><td><code class="dshe-new">=C5*D5</code></td></tr></tbody>
+    </table></div>
+    <div class="dshe-file"><span aria-hidden="true">↳</span><span>D:\demo-sales-broken.repaired.xlsx</span><button type="button">打开</button></div>
+  </div>
+</div></section>
+  <section><h2 style="font-size:13px;color:#656d76;margin:0 0 6px">表格预览 · excel_read / excel_preview</h2>
+<div class="dshe">
+  <div class="dshe-grid-shell">
+    <div class="dshe-grid-bar">
+      <div class="dshe-flow"><span class="dshe-pill dshe-pill--accent">1 个工作表</span><span class="dshe-pill">可直接编辑</span></div>
+      <button class="dshe-btn" type="button" aria-expanded="false">全屏查看</button>
+    </div>
+    <div class="dshe-grid-frame dshe-grid-frame--inline">
+      <table class="demo-grid">
+        <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
+        <tbody>
+          <tr><th>1</th><td class="sel">区域</td><td>产品</td><td>数量</td><td>单价</td><td>金额</td></tr>
+          <tr><th>2</th><td>华东</td><td>苹果</td><td>10</td><td>100</td><td>1000</td></tr>
+          <tr><th>3</th><td>华北</td><td>苹果</td><td>12</td><td>100</td><td>1200</td></tr>
+          <tr><th>4</th><td>华南</td><td>梨</td><td>6</td><td>150</td><td>900</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="dshe-grid-bar" style="margin-top:6px"><span class="dshe-note">改完回车 = 就地保存本地文件（自动备份 .bak，可撤销）</span><button class="dshe-btn" type="button">撤销本次修改</button></div>
+  </div>
+</div></section>
+</main>
+<script>
+  const demo = document.getElementById('demo');
+  const initial = new URLSearchParams(location.search).get('theme');
+  if (initial === 'dark' || initial === 'light') {
+    demo.className = 'demo ' + initial;
+    document.querySelectorAll('.toolbar button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === initial)));
+  }
+  document.querySelectorAll('.toolbar button').forEach((button) => {
+    button.addEventListener('click', () => {
+      const theme = button.dataset.theme;
+      demo.className = 'demo ' + theme;
+      document.querySelectorAll('.toolbar button').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+    });
+  });
+</script>
+</body></html>

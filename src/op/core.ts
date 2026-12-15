@@ -67,6 +67,11 @@ export function resolveCell(workbook: ExcelJS.Workbook, id: string): ExcelJS.Cel
   return sheet.getCell(`${parsed.column}${parsed.row}`)
 }
 
+/** Quote arbitrary user text for use as a string literal inside an Excel formula. */
+export function formulaString(text: string): string {
+  return `"${text.replace(/"/g, '""')}"`
+}
+
 export function writeContent(cell: ExcelJS.Cell, content: unknown): void {
   // Direct callers (excel_operate "set") may pass typed scalars: the tool schema
   // documents numbers/dates/booleans as first-class content. Only strings carry
@@ -106,6 +111,23 @@ interface ParsedRange {
   endRow: number
 }
 
+const MAX_EXCEL_ROW = 1048576
+const MAX_EXCEL_COL = 16384
+
+function checkedRow(value: number, range: string): number {
+  if (!Number.isInteger(value) || value < 1 || value > MAX_EXCEL_ROW) {
+    throw new Error(`invalid range: ${range} (row must be 1..${MAX_EXCEL_ROW})`)
+  }
+  return value
+}
+
+function checkedColumn(value: number, range: string): number {
+  if (!Number.isInteger(value) || value < 1 || value > MAX_EXCEL_COL) {
+    throw new Error(`invalid range: ${range} (column must be A..${'XFD'})`)
+  }
+  return value
+}
+
 export function parseRange(workbook: ExcelJS.Workbook, range: string): ParsedRange {
   const bang = range.lastIndexOf('!')
   if (bang < 0) throw new Error(`range requires a sheet: ${range}`)
@@ -115,15 +137,19 @@ export function parseRange(workbook: ExcelJS.Workbook, range: string): ParsedRan
   if (!match) throw new Error(`invalid range: ${range}`)
   const sheet = findSheet(workbook, rawSheet)
   if (!sheet) requireSheet(workbook, rawSheet)
-  const startCol = columnToNumber(match[1]!)
-  const startRow = Number(match[2]!)
+  const firstCol = checkedColumn(columnToNumber(match[1]!), range)
+  const firstRow = checkedRow(Number(match[2]!), range)
+  const lastCol = checkedColumn(match[3] ? columnToNumber(match[3]) : firstCol, range)
+  const lastRow = checkedRow(match[4] ? Number(match[4]) : firstRow, range)
+  // Some callers used to iterate zero cells on a reversed range. The corners
+  // describe a rectangle, so normalise them once for every operation.
   return {
     sheet,
-    startCol,
-    startRow,
+    startCol: Math.min(firstCol, lastCol),
+    startRow: Math.min(firstRow, lastRow),
     // No colon: the range is that one cell.
-    endCol: match[3] ? columnToNumber(match[3]) : startCol,
-    endRow: match[4] ? Number(match[4]) : startRow,
+    endCol: Math.max(firstCol, lastCol),
+    endRow: Math.max(firstRow, lastRow),
   }
 }
 
@@ -362,7 +388,11 @@ export function parseTargetCell(
   if (!match) throw new Error(`invalid target cell: ${target}`)
   const sheet = findSheet(workbook, sheetName)
   if (!sheet) requireSheet(workbook, sheetName)
-  return { sheet, col: columnToNumber(match[1]!), row: Number(match[2]!) }
+  return {
+    sheet,
+    col: checkedColumn(columnToNumber(match[1]!), target),
+    row: checkedRow(Number(match[2]!), target),
+  }
 }
 
 export function splitByWidth(text: string, widths: number[]): string[] {

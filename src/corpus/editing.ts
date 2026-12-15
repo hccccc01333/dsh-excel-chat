@@ -551,4 +551,61 @@ export const editingTasks: FileBenchmarkTask[] = [
       { id: '订单!A1', bold: true },
     ],
   },
+  {
+    id: 'edit-derive-yearmonth',
+    category: 'editing',
+    name: '派生年月列',
+    description: '给订单表按日期列生成 yearMonth 列。',
+    buildInput: (dir) => buildCorpusWorkbook(dir, 'edit-derive-yearmonth', [{
+      name: '订单',
+      headers: ['日期', '金额'],
+      rows: [['2026-01-15', 100], ['2026-02-03', 200]],
+    }]),
+    operations: [{
+      op: 'deriveColumn',
+      range: '订单!A1:B3',
+      column: 'C',
+      kind: 'yearMonth',
+      sourceColumn: 'A',
+      header: '月份',
+    }],
+    checks: [
+      { id: '订单!C1', expect: '月份' },
+      { id: '订单!C2', startsWith: '=TEXT(A2,' },
+      { id: '订单!C3', startsWith: '=TEXT(A3,' },
+    ],
+  },
+  {
+    id: 'edit-lookup-approx-commission',
+    category: 'editing',
+    name: '区间查找提成',
+    description: '按销售额在规则表的下限区间查找提成，写活公式。',
+    buildInput: (dir) => buildCorpusWorkbook(dir, 'edit-lookup-approx-commission', [
+      {
+        name: '订单',
+        headers: ['销售', '销售额', '提成'],
+        rows: [['甲', 80], ['乙', 250]],
+      },
+      {
+        name: '规则',
+        headers: ['下限', '提成'],
+        rows: [[0, '5%'], [100, '10%']],
+      },
+    ]),
+    operations: [{
+      op: 'lookupApprox',
+      source: '订单!A1:C3',
+      keyColumn: 'B',
+      table: '规则!A1:B3',
+      lowerBoundColumn: 'A',
+      valueColumns: ['B'],
+      outputColumns: ['C'],
+      matchMode: 'range',
+      writeMode: 'formula',
+    }],
+    checks: [
+      { id: '订单!C2', startsWith: "=IFERROR(VLOOKUP(B2,'规则'!$A$2" },
+      { id: '订单!C3', startsWith: "=IFERROR(VLOOKUP(B3,'规则'!$A$2" },
+    ],
+  },
 ]

@@ -8,10 +8,12 @@ const OPERATION_CATALOG = [
     '  rankColumn（RANK 排名列）、uniqueValues（提取去重值列表）',
     '两表关联',
     '  joinSheets（精确匹配回填多列，无公式 VLOOKUP）',
+    '  lookupApprox（区间/近似匹配回填：按规则表首列的升序下界落入哪一档，写 VLOOKUP 活公式或直接写值；提成/折扣/等级/运费）',
     '  fuzzyMatch（名称模糊匹配回填）',
     '  filterToRange（高级筛选到目标区域，matchAll=true 为 AND）',
     '数据编辑',
     '  set（写值/公式）、fill（公式填充）、fillSeries（序列）',
+    '  deriveColumn（一步生成派生列：年月/季度/周/星期、日期差/工作日/月末/账龄、多列拼接、区间分档；写活公式）',
     '  copyRange（move:true 移动；valuesOnly:true 只粘贴值）',
     '  transpose（转置粘贴）、copyStyle（格式刷）、freezeFormulas（公式转值）',
     '  insertRows/deleteRows/insertColumns/deleteColumns（引用联动）',
@@ -50,6 +52,8 @@ const PARAM_REFERENCE = [
     'aggregateReport: {"op":"aggregateReport","source":"订单!A1:C4","groupColumn":"A","metrics":[{"column":"C","function":"sum"}],"outputSheet":"汇总"}',
     'crosstab: {"op":"crosstab","source":"订单!A1:C9","rowColumn":"A","columnColumn":"B","metric":{"column":"C","function":"sum"},"outputSheet":"交叉表","totals":true}',
     'joinSheets: {"op":"joinSheets","source":"订单!A1:B4","sourceKey":"A","lookup":"客户!A1:C3","lookupKey":"A","valueColumns":["B","C"],"outputColumns":["C","D"],"missValue":"未匹配"}',
+    'lookupApprox: {"op":"lookupApprox","source":"订单!A1:D40","keyColumn":"C","table":"规则!A1:C5","valueColumns":["B","C"],"outputColumns":["E","F"]}',
+    'deriveColumn: {"op":"deriveColumn","range":"订单!A1:D40","column":"E","kind":"yearMonth","sourceColumn":"C","header":"订单年月"}',
     'report: {"op":"report","source":"订单!A1:B4","groupColumn":"A","metrics":[{"column":"B","function":"sum"}],"outputSheet":"经营报表"}',
     'subtotal: {"op":"subtotal","sheet":"订单","range":"订单!A1:B4","groupColumn":"A","summaryColumns":[{"column":"B","function":"sum"}]}',
     'filterToRange: {"op":"filterToRange","source":"订单!A1:C4","criteria":[{"column":"A","operator":"eq","value":"华东"}],"target":"华东!A1"}',
@@ -112,6 +116,20 @@ const FEW_SHOT = [
     '示例 4（排名+版式）——目标“给分数加名次列，表头加粗冻结并自适应列宽”：',
     '{"steps":[{"name":"排名列","operations":[{"op":"rankColumn","range":"成绩!A1:B31","metricColumn":"B","outputColumn":"C","descending":true}]},{"name":"版式","operations":[{"op":"style","range":"成绩!A1:C1","style":{"bold":true}},{"op":"freezePanes","sheet":"成绩","row":2,"column":"A"},{"op":"autoFitColumnWidths","sheet":"成绩"}]}]}',
 ].join('\n');
+/**
+ * Concrete argument corrections for the shapes that consumed all three rounds
+ * in the published benchmark. Kept as data so the prompt cannot drift from the
+ * operation schema unnoticed (see tests/llm-planner.test.ts).
+ */
+export const REPLAN_HINTS = [
+    '重规划速查（断言没过时按这里改参数，不要把整张表重做）：',
+    '- autoFilter：range 写带表名的区域（如 "订单!A1:C10"）；criteria 数组每项 {"column":"B","operator":"contains","value":"文本"}；"包含"用 contains，不是 eq。',
+    '- fill：source 是被复制的起点单元格（如 "订单!B2"），target 是要填满的整段区域（如 "订单!B2:B10"），不要反过来。',
+    '- renameSheet：oldName 写现有工作表全名，newName 写新名字；不要用 addSheet 冒充改名。',
+    '- setWorkbookProperties：creator/title/keywords 等是顶层字段，不写进 cells。',
+    '- joinSheets：source/sourceKey/lookup/lookupKey 必填；valueColumns 与 outputColumns 等长一一对应；missValue 用字符串。',
+    '- splitColumn + sortRange：splitColumn 先给 sheet/column/startRow 和 delimiter 拆列；sortRange 再给 range/keys，keys 用列字母，headerRows 通常为 1。',
+];
 function stripFence(text) {
     const match = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
     return match ? match[1].trim() : text.trim();
@@ -173,6 +191,7 @@ export function createLlmPlanner(llm) {
                 '- joinSheets 的 valueColumns/outputColumns 是等长数组，一一对应。',
                 '- fill 的 source 是单元格、target 是区域；不要用 fill 顶替 set。',
                 '- 上一轮计划执行了但验证不通过时，优先补缺失的步骤而不是整体重来。',
+                ...REPLAN_HINTS,
                 'Verifier 2.0 机器断言：在 JSON 里追加 "assertions" 数组（3-8 条），每条 {"id":"汇总!B2","startsWith":"=SUMIFS("} 或 {"id":"订单!A1","expect":"区域"}：',
                 '- id 必须是 工作表!单元格（断言你计划创建/修改的结果所在单元格）。',
                 '- 公式结果用 startsWith 前缀（如 "=SUMIFS("、"=RANK("），精确文本/数字用 expect（数字直接写数值）。',

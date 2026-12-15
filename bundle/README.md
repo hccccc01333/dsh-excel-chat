@@ -109,9 +109,9 @@ dsh-excel-chat-doctor                                    # npm 全局 / npx 可�
 
 ## 可靠性
 
-144 个职场任务的[自建评测语料](https://github.com/hccccc01333/dsh-excel-chat/blob/master/docs/benchmark.md)
-（ExcelBench lite：编辑 77 / 分析 27 / 公式 22 / 多步工作流 18），goal 模式 + glm-5.3-flash
-全量实测任务成功率 **86%**（DeepSeek 基线 52%）。[逐次跑分的公开结果表](https://github.com/hccccc01333/dsh-excel-chat/blob/master/docs/benchmark-results.md)
+146 个职场任务的[自建评测语料](https://github.com/hccccc01333/dsh-excel-chat/blob/master/docs/benchmark.md)
+（ExcelBench lite：编辑 79 / 分析 27 / 公式 22 / 多步工作流 18）；已发布的 goal 模式
+86%（glm-5.3-flash）/ 52%（DeepSeek 基线）来自更早的 100 题语料，不作当前成绩。[逐次跑分的公开结果表](https://github.com/hccccc01333/dsh-excel-chat/blob/master/docs/benchmark-results.md)
 由原始输出生成，任何人都能跑一行加进去；失败归因、复测方式与已知局限
 都写在评测文档里。单元测试在 CI 上全绿（`node --test tests/*.test.ts`）。
 
@@ -125,6 +125,7 @@ dsh-excel-chat-doctor                                    # npm 全局 / npx 可�
 - `excel_menu` — 不知道怎么描述就给菜单：一句话摘要 + 清洗/报表/透视/图表等可选方案
 - `excel_insight` — 数据洞察：摘要 + 缺失/重复/异常值/负值/空格等体检 + 下一步建议
 - `excel_preview` — 表格预览：Markdown 表格（对话内展示）+ HTML 预览文件
+- `excel_find` — 全工作簿查找：文本/整格/正则、值或公式，返回表名+单元格地址
 
 **公式**
 

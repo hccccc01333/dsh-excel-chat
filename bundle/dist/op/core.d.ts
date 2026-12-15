@@ -40,6 +40,8 @@ export declare class SheetNotFoundError extends Error {
  */
 export declare function requireSheet(workbook: ExcelJS.Workbook, name: string): ExcelJS.Worksheet;
 export declare function resolveCell(workbook: ExcelJS.Workbook, id: string): ExcelJS.Cell;
+/** Quote arbitrary user text for use as a string literal inside an Excel formula. */
+export declare function formulaString(text: string): string;
 export declare function writeContent(cell: ExcelJS.Cell, content: unknown): void;
 /**
  * Convert user-provided text into an Excel value: formulas stay formulas,

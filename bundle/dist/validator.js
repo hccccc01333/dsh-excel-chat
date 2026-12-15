@@ -21,7 +21,7 @@ export function validate(cells) {
     }
     let dependencyGraph;
     try {
-        dependencyGraph = buildDependencyGraph(formulaEntries);
+        dependencyGraph = buildDependencyGraph(formulaEntries, Object.keys(owned));
     }
     catch (error) {
         errors.push({ id: '*', message: error instanceof Error ? error.message : String(error) });

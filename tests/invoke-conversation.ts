@@ -3,9 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountTools } from './host-runtime.ts'
 import { exportChartsWithExcel } from '../src/chart-visual.ts'
 import * as plugin from '../src/index.ts'
 import { deepseekChatWithTools, type DeepSeekMessage } from '../src/deepseek.ts'
@@ -95,15 +93,13 @@ async function runConversation(
 }
 
 const ctx = new Context()
-await ctx.plugin(SystemPrompt)
-await ctx.plugin(ToolRuntime)
-await ctx.plugin(NativeExecutor)
+await mountTools(ctx)
 await ctx.plugin(plugin)
-const tools = ctx.tools.schemas().map((schema) => ({
+const tools = ctx.tools.getAll().map((schema) => ({
   type: 'function',
   function: { name: schema.name, description: schema.description, parameters: schema.parameters },
 }))
-console.log('registered tools:', ctx.tools.schemas().map((schema) => schema.name).join(', '))
+console.log('registered tools:', ctx.tools.getAll().map((schema) => schema.name).join(', '))
 
 // Scenario 1: build a styled report with formulas, freeze panes, and a filter.
 const reportPath = await writeFixture('report.xlsx', (sheet) => {

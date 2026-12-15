@@ -922,6 +922,240 @@ test('addChart reuses an existing drawing and keeps drawing before legacyDrawing
   assert.match(drawing, /<c:chart/, 'the chart was appended to the same drawing')
 })
 
+test('parseRange rejects out-of-bounds rows and normalizes reversed ranges', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('Sheet1')
+    sheet.getCell('A1').value = 'one'
+    sheet.getCell('A2').value = 'two'
+  })
+  await assert.rejects(
+    applyOperationsToWorkbook(path, [{ op: 'style', range: 'Sheet1!A1048577', style: { bold: true } }], join(join(path, '..'), 'bad-row.xlsx')),
+    /row must be 1\.\.1048576/,
+  )
+  const outPath = join(join(path, '..'), 'reversed.xlsx')
+  await applyOperationsToWorkbook(path, [
+    { op: 'clearRange', range: 'Sheet1!A2:A1', mode: 'contents' },
+  ], outPath)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(outPath)
+  assert.equal(workbook.getWorksheet('Sheet1')!.getCell('A1').value, null)
+  assert.equal(workbook.getWorksheet('Sheet1')!.getCell('A2').value, null)
+})
+
+test('addTable rejects duplicate headers and table names', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('Sheet1')
+    sheet.getCell('A1').value = 'Name'
+    sheet.getCell('B1').value = 'Name'
+    sheet.getCell('A2').value = 1
+    sheet.getCell('B2').value = 2
+  })
+  await assert.rejects(
+    applyOperationsToWorkbook(path, [{ op: 'addTable', range: 'Sheet1!A1:B2', name: 'T' }], join(join(path, '..'), 'dup-header.xlsx')),
+    /unique column header names/,
+  )
+  const second = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('Sheet1')
+    sheet.getCell('A1').value = 'Name'
+    sheet.getCell('B1').value = 'Amount'
+    sheet.getCell('A2').value = 1
+    sheet.getCell('B2').value = 2
+  })
+  await assert.rejects(
+    applyOperationsToWorkbook(second, [
+      { op: 'addTable', range: 'Sheet1!A1:B2', name: 'T' },
+      { op: 'addTable', range: 'Sheet1!A1:B2', name: 'T' },
+    ], join(join(second, '..'), 'dup-name.xlsx')),
+    /already exists/,
+  )
+})
+
+test('insertImage rejects non-positive dimensions', async () => {
+  const path = await makeWorkbook((workbook) => {
+    workbook.addWorksheet('Sheet1').getCell('A1').value = 'x'
+  })
+  await assert.rejects(
+    applyOperationsToWorkbook(path, [
+      { op: 'insertImage', cell: 'Sheet1!B2', base64: TINY_PNG, width: -10, height: -20 },
+    ], join(join(path, '..'), 'bad-image.xlsx')),
+    /width must be a positive number/,
+  )
+})
+
+test('multiple autoFilter criteria on one column merge into one filterColumn', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('Sheet1')
+    sheet.getCell('A1').value = '金额'
+    ;[5, 50, 500].forEach((value, index) => { sheet.getCell(index + 2, 1).value = value })
+  })
+  const outPath = join(join(path, '..'), 'two-criteria.xlsx')
+  await applyOperationsToWorkbook(path, [{
+    op: 'autoFilter', range: 'Sheet1!A1:A4',
+    criteria: [
+      { column: 'A', operator: 'gt', value: '10' },
+      { column: 'A', operator: 'lt', value: '100' },
+    ],
+  }], outPath)
+  const sheetXml = await readZipEntry(outPath, 'xl/worksheets/sheet1.xml')
+  assert.equal((sheetXml.match(/<filterColumn\b/g) ?? []).length, 1)
+  assert.match(sheetXml, /<customFilters and="1">/)
+  assert.equal((sheetXml.match(/<customFilter\b/g) ?? []).length, 2)
+})
+
+test('addComment appends to an existing comments part instead of creating a second one', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('Sheet1')
+    sheet.getCell('A1').value = 'old'
+    sheet.getCell('A1').note = 'original note'
+  })
+  const outPath = join(join(path, '..'), 'append-comment.xlsx')
+  await applyOperationsToWorkbook(path, [
+    { op: 'addComment', cell: 'Sheet1!B2', text: 'new note' },
+  ], outPath)
+  const files = unzipSync(new Uint8Array(await readFile(outPath)))
+  const commentParts = Object.keys(files).filter((name) => /^xl\/comments\d+\.xml$/.test(name))
+  assert.equal(commentParts.length, 1)
+  const comments = strFromU8(files[commentParts[0]!]!)
+  assert.match(comments, /original note/)
+  assert.match(comments, /new note/)
+  const rels = strFromU8(files['xl/worksheets/_rels/sheet1.xml.rels']!)
+  assert.equal((rels.match(/relationships\/comments"/g) ?? []).length, 1)
+  const sheetXml = strFromU8(files['xl/worksheets/sheet1.xml']!)
+  assert.equal((sheetXml.match(/<legacyDrawing\b/g) ?? []).length, 1)
+  const vmlParts = Object.keys(files).filter((name) => /^xl\/drawings\/vmlDrawing\d+\.vml$/.test(name))
+  assert.equal(vmlParts.length, 1)
+})
+
+test('user text containing quotes stays a valid Excel formula string', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('Sheet1')
+    sheet.getCell('A1').value = 'a"b'
+  })
+  const outPath = join(join(path, '..'), 'escaped-formulas.xlsx')
+  await applyOperationsToWorkbook(path, [
+    { op: 'conditionalFormatting', range: 'Sheet1!A1:A3', rules: [{ type: 'containsText', text: 'a"b' }] },
+    { op: 'dataValidation', range: 'Sheet1!B1', type: 'list', formula1: 'He said "Hi",OK' },
+    { op: 'setHyperlink', cell: 'Sheet1!C1', location: 'Sheet1!A1', text: 'go"now' },
+  ], outPath)
+  const sheetXml = (await readZipEntry(outPath, 'xl/worksheets/sheet1.xml')).replaceAll('&quot;', '"')
+  assert.match(sheetXml, /SEARCH\("a""b",A1\)/)
+  assert.match(sheetXml, /"He said ""Hi"",OK"/)
+  assert.match(sheetXml, /HYPERLINK\("#Sheet1!A1","go""now"\)/)
+})
+
+test('deriveColumn writes live formulas for a whole derived column', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('订单')
+    sheet.getCell('A1').value = '编号'
+    sheet.getCell('B1').value = '地区'
+    sheet.getCell('C1').value = '日期'
+    sheet.getCell('A2').value = 1
+    sheet.getCell('B2').value = '华东'
+    sheet.getCell('C2').value = new Date(2025, 0, 15)
+    sheet.getCell('A3').value = 2
+    sheet.getCell('B3').value = '华南'
+    sheet.getCell('C3').value = new Date(2025, 4, 20)
+  })
+  const outPath = join(join(path, '..'), 'derive.xlsx')
+  await applyOperationsToWorkbook(path, [{
+    op: 'deriveColumn', range: '订单!A1:C3', column: 'D',
+    kind: 'yearMonth', sourceColumn: 'C', header: '年月',
+  }], outPath)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(outPath)
+  const sheet = workbook.getWorksheet('订单')!
+  assert.equal(sheet.getCell('D1').value, '年月')
+  assert.deepEqual(sheet.getCell('D2').value, { formula: 'TEXT(C2,"yyyy-mm")' })
+  assert.deepEqual(sheet.getCell('D3').value, { formula: 'TEXT(C3,"yyyy-mm")' })
+})
+
+test('deriveColumn buckets values and concatenates columns', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('订单')
+    sheet.getCell('A1').value = '省'
+    sheet.getCell('B1').value = '市'
+    sheet.getCell('C1').value = '金额'
+    sheet.getCell('A2').value = '江苏'
+    sheet.getCell('B2').value = '南京'
+    sheet.getCell('C2').value = 8000
+    sheet.getCell('A3').value = '广东'
+    sheet.getCell('B3').value = '深圳'
+    sheet.getCell('C3').value = 60000
+  })
+  const outPath = join(join(path, '..'), 'derive-more.xlsx')
+  await applyOperationsToWorkbook(path, [
+    { op: 'deriveColumn', range: '订单!A1:C3', column: 'D', kind: 'concat', sourceColumns: ['A', 'B'], separator: '-' },
+    { op: 'deriveColumn', range: '订单!A1:C3', column: 'E', kind: 'bucket', sourceColumn: 'C',
+      buckets: ['10000', '50000'], labels: ['小额', '中额', '大额'] },
+  ], outPath)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(outPath)
+  const sheet = workbook.getWorksheet('订单')!
+  assert.deepEqual(sheet.getCell('D2').value, { formula: 'A2&"-"&B2' })
+  assert.deepEqual(sheet.getCell('E2').value, { formula: 'IF(C2<10000,"小额",IF(C2<50000,"中额","大额"))' })
+  assert.deepEqual(sheet.getCell('E3').value, { formula: 'IF(C3<10000,"小额",IF(C3<50000,"中额","大额"))' })
+})
+
+test('lookupApprox fills rule-table values with interval matches', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const orders = workbook.addWorksheet('订单')
+    orders.getCell('A1').value = '编号'
+    orders.getCell('B1').value = '金额'
+    ;[1, 5000, 20000].forEach((value, index) => {
+      orders.getCell(index + 2, 1).value = value
+      orders.getCell(index + 2, 2).value = index === 0 ? 0 : value
+    })
+    const rules = workbook.addWorksheet('规则')
+    rules.getCell('A1').value = '下界'
+    rules.getCell('B1').value = '提成'
+    ;[['0', 0.01], ['10000', 0.03], ['50000', 0.05]].forEach((row, index) => {
+      rules.getCell(index + 2, 1).value = row[0] as string
+      rules.getCell(index + 2, 2).value = row[1] as number
+    })
+  })
+  const outPath = join(join(path, '..'), 'lookup.xlsx')
+  await applyOperationsToWorkbook(path, [{
+    op: 'lookupApprox', source: '订单!A1:B4', keyColumn: 'B',
+    table: '规则!A1:B4', valueColumns: ['B'], outputColumns: ['C'], writeMode: 'value',
+  }], outPath)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(outPath)
+  const orders = workbook.getWorksheet('订单')!
+  assert.equal(orders.getCell('C2').value, 0.01)
+  assert.equal(orders.getCell('C3').value, 0.01)
+  assert.equal(orders.getCell('C4').value, 0.03)
+})
+
+test('addChart emits area, scatter, doughnut and stacked charts', async () => {
+  const path = await makeWorkbook((workbook) => {
+    const sheet = workbook.addWorksheet('Sheet1')
+    sheet.getCell('A1').value = 'X'
+    sheet.getCell('B1').value = 'Y'
+    ;[[1, 10], [2, 20], [3, 15]].forEach((row, index) => {
+      sheet.getCell(index + 2, 1).value = row[0]
+      sheet.getCell(index + 2, 2).value = row[1]
+    })
+  })
+  const outPath = join(join(path, '..'), 'chart-types.xlsx')
+  await applyOperationsToWorkbook(path, [
+    { op: 'addChart', categories: 'Sheet1!A2:A4', values: 'Sheet1!B2:B4', type: 'area', grouping: 'stacked', anchor: 'Sheet1!D2' },
+    { op: 'addChart', categories: 'Sheet1!A2:A4', values: 'Sheet1!B2:B4', type: 'scatter', anchor: 'Sheet1!D20' },
+    { op: 'addChart', categories: 'Sheet1!A2:A4', values: 'Sheet1!B2:B4', type: 'doughnut', anchor: 'Sheet1!D38' },
+    { op: 'addChart', categories: 'Sheet1!A2:A4', values: 'Sheet1!B2:B4', type: 'column', grouping: 'percentStacked', anchor: 'Sheet1!D56' },
+  ], outPath)
+  const files = unzipSync(new Uint8Array(await readFile(outPath)))
+  const charts = Object.keys(files).filter((name) => /^xl\/charts\/chart\d+\.xml$/.test(name))
+    .sort().map((name) => strFromU8(files[name]!))
+  assert.equal(charts.length, 4)
+  assert.match(charts[0]!, /<c:areaChart><c:grouping val="stacked"\/>/)
+  assert.match(charts[1]!, /<c:scatterChart><c:scatterStyle val="lineMarker"\/>/)
+  assert.match(charts[1]!, /<c:xVal><c:numRef>/)
+  assert.equal((charts[1]!.match(/<c:valAx\b/g) ?? []).length, 2)
+  assert.match(charts[2]!, /<c:doughnutChart>/)
+  assert.match(charts[2]!, /<c:holeSize val="50"\/>/)
+  assert.match(charts[3]!, /<c:barChart><c:barDir val="col"\/><c:grouping val="percentStacked"\/>/)
+})
+
 test('addChart supports multiple series, a legend and axis titles', async () => {
   const path = await makeWorkbook((workbook) => {
     const sheet = workbook.addWorksheet('Sheet1')

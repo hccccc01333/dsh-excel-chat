@@ -7,7 +7,8 @@
  * Editing: the grid is live-editable; committing a cell fills the composer
  * draft through `inputActions.setDraft` and submits it, so the agent applies
  * the change via excel_operate.set and re-previews. excel_autofix / excel_task
- * results render as an old→new repair diff.
+ * results render as an old→new repair diff. Menu examples and insight advice
+ * are one click away from becoming a composer draft.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as XSpreadsheetModule from 'x-data-spreadsheet/dist/xspreadsheet.js'
@@ -17,10 +18,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   activeSheetName,
+  applyCellOverrides,
+  findCellText,
   FULLSCREEN_RENDER_COLS,
   FULLSCREEN_RENDER_ROWS,
   columnName,
   measureSheets,
+  selectSheet,
   toGridData,
   type TableShape,
 } from './view-model.ts'
@@ -31,6 +35,20 @@ import {
   scopeGlobalTypingToGrid,
   type WindowListener,
 } from './dom-guards.ts'
+import { TOOLVIEW_CSS } from './styles.ts'
+import { LOCALE_DICTS, LOCALE_NS, setTranslator, t, type Translate } from './locale.ts'
+import {
+  DiffView,
+  FindView,
+  InsightView,
+  MenuView,
+  SummaryView,
+  type DiffData,
+  type FindData,
+  type InsightData,
+  type MenuData,
+  type UseText,
+} from './components.tsx'
 
 /** Tools whose settled result is a cell table (excel_read / excel_preview). */
 const TABLE_TOOLS = new Set(['excel_read', 'excel_preview'])
@@ -38,8 +56,10 @@ const TABLE_TOOLS = new Set(['excel_read', 'excel_preview'])
 const SUMMARY_TOOLS = new Set(['excel_insight', 'excel_operate', 'excel_autofix', 'excel_task', 'excel_menu'])
 /** Tools whose result carries repair diffs (old → new). */
 const DIFF_TOOLS = new Set(['excel_autofix', 'excel_task'])
+/** Tools whose settled result is a workbook-wide find match table. */
+const FIND_TOOLS = new Set(['excel_find'])
 
-export const inject = ['slots', 'remote.commands']
+export const inject = ['slots', 'remote.commands', 'locale']
 
 interface GridInstance {
   loadData(data: unknown): void
@@ -63,6 +83,10 @@ const Spreadsheet = (
 interface ClientContext {
   get(name: string): unknown
   effect(callback: () => void | (() => void), label?: string): void
+  locale?: {
+    register(ns: string, locale: string, dict: Record<string, string>): () => void
+    bind(ns: string): Translate
+  }
   slots: {
     inject(name: string, factory: () => unknown): unknown
     register(entry: { name: string; key: string }, component: unknown): unknown
@@ -88,7 +112,7 @@ interface CommandsRemote {
 
 /** Call the command service across both host shapes and return its outcome. */
 async function runCommand(line: string, sessionId: string): Promise<CommandOutcome> {
-  if (commandsRemote === null) throw new Error('命令服务未就绪')
+  if (commandsRemote === null) throw new Error(t('commandNotReady'))
   const isGatewayRemote = 'has' in commandsRemote && typeof commandsRemote.has === 'function'
   const outcome = isGatewayRemote
     ? await commandsRemote.execute(line, [])
@@ -100,34 +124,13 @@ async function runCommand(line: string, sessionId: string): Promise<CommandOutco
   }
   const result = value.value?.result ?? value.result
   if (result === undefined || typeof result.kind !== 'string') {
-    throw new Error('命令服务返回了意外的结果')
+    throw new Error(t('commandUnexpected'))
   }
   return result
 }
 
 /** Set once by the client plugin body; used by the toolview for in-place edits. */
 let commandsRemote: CommandsRemote | null = null
-
-if (typeof document !== 'undefined' && document.querySelector('style[data-plugin="dsh-excel-chat"]') === null) {
-  const style = document.createElement('style')
-  style.dataset.plugin = 'dsh-excel-chat'
-  style.textContent = xspreadsheetCss
-  document.head.appendChild(style)
-}
-
-interface RepairLike {
-  id?: unknown
-  kind?: unknown
-  oldValue?: unknown
-  newValue?: unknown
-}
-
-interface MenuSuggestionLike {
-  id?: unknown
-  title?: unknown
-  description?: unknown
-  example?: unknown
-}
 
 function settledText(block: ToolCallViewProps['block']): string | null {
   if (!('kind' in block)) return null
@@ -154,8 +157,12 @@ function SpreadsheetView({
   const [initError, setInitError] = useState<string | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [viewportTick, setViewportTick] = useState(0)
+  /** Our own tabs: the library's bottom bar allows browser-only renames/adds. */
+  const [activeIndex, setActiveIndex] = useState(0)
+  const currentIndex = Math.max(0, Math.min(activeIndex, sheets.length - 1))
+  const visibleSheets = useMemo(() => selectSheet(sheets, currentIndex), [sheets, currentIndex])
   // Derived, not stored: a state copy would let the notice and the grid drift.
-  const layout = useMemo(() => measureSheets(sheets, fullscreen), [sheets, fullscreen])
+  const layout = useMemo(() => measureSheets(visibleSheets, fullscreen), [visibleSheets, fullscreen])
   const viewHeight = fullscreen ? Math.max(320, window.innerHeight - 96) : INLINE_VIEW_HEIGHT
   useEffect(() => {
     if (!fullscreen) return
@@ -195,6 +202,7 @@ function SpreadsheetView({
       const built = captureWindowListeners(() => Spreadsheet(el, {
         mode: editable ? 'edit' : 'read',
         showToolbar: false,
+        showBottomBar: false,
         showGrid: true,
         row: { len: layout.rows, height: 24 },
         col: { len: layout.cols, width: 110 },
@@ -205,18 +213,18 @@ function SpreadsheetView({
       }))
       const ss = built.value
       listeners = built.listeners
-      ss.loadData(toGridData(sheets))
+      ss.loadData(toGridData(visibleSheets))
       if (editable) {
         ss.on('cell-edited', (editedCell, rowIndex, colIndex) => {
           // The edit event has no sheet identity. Ask the live grid which sheet
           // is on screen; a renamed/added tab yields null and the caller refuses
           // to guess an address (the old code always wrote to sheets[0]).
-          const sheetName = activeSheetName(ss, sheets)
+          const sheetName = activeSheetName(ss, visibleSheets)
           const text = editedCell && typeof editedCell === 'object'
             ? String((editedCell as { text?: unknown }).text ?? '')
             : ''
           onCellEdited(
-            `${sheetName ?? sheets[0]?.sheet ?? 'Sheet1'}!${columnName(Number(colIndex) + 1)}${Number(rowIndex) + 1}`,
+            `${sheetName ?? visibleSheets[0]?.sheet ?? 'Sheet1'}!${columnName(Number(colIndex) + 1)}${Number(rowIndex) + 1}`,
             text,
             sheetName,
           )
@@ -252,187 +260,83 @@ function SpreadsheetView({
       removeCapturedListeners(listeners)
       el.innerHTML = ''
     }
-  }, [sheets, editable, fullscreen, viewportTick, layout.rows, layout.cols, viewHeight])
+  }, [visibleSheets, editable, fullscreen, viewportTick, layout.rows, layout.cols, viewHeight])
   const truncationNotice = layout.truncated
     ? fullscreen
-      ? `表格较大：已显示前 ${layout.capRows} 行 × ${layout.capCols} 列，已达全屏显示上限`
-      : `表格较大：已显示前 ${layout.capRows} 行 × ${layout.capCols} 列，点「全屏」可看更多（${FULLSCREEN_RENDER_ROWS} 行 × ${FULLSCREEN_RENDER_COLS} 列）`
+      ? t('gridTruncatedFull', { rows: layout.capRows, cols: layout.capCols })
+      : t('gridTruncatedInline', {
+        rows: layout.capRows, cols: layout.capCols,
+        fullRows: FULLSCREEN_RENDER_ROWS, fullCols: FULLSCREEN_RENDER_COLS,
+      })
     : null
-  return (
-    <div
-      style={fullscreen
-        ? {
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            zIndex: 9999,
-            background: '#fff',
-            padding: 12,
-            overflow: 'hidden',
-          }
-        : undefined}
-    >
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
-        <button
-          type="button"
-          onClick={() => setFullscreen((value) => !value)}
-          style={{ fontSize: 11, cursor: 'pointer' }}
-        >
-          {fullscreen ? '退出全屏（Esc）' : '全屏'}
-        </button>
+  const chrome = (
+    <div className="dshe-grid-bar">
+      <div className="dshe-flow">
+        <span className="dshe-pill dshe-pill--accent">{t('sheetCount', { count: sheets.length })}</span>
+        {editable && <span className="dshe-pill">{t('editable')}</span>}
       </div>
-      <div
-        ref={ref}
-        style={fullscreen
-          ? { overflow: 'hidden' }
-          : {
-              border: '1px solid #d0d7de',
-              borderRadius: 6,
-              overflow: 'hidden',
-              // Reserve the grid's footprint: if the canvas is ever rebuilt, the
-              // column must not collapse for a frame and drag the scroll
-              // position of the conversation with it.
-              minHeight: INLINE_VIEW_HEIGHT,
-            }}
-      />
-      {truncationNotice !== null && (
-        <div style={{ fontSize: 11, color: '#92400e', marginTop: 6 }}>{truncationNotice}</div>
-      )}
-      {initError !== null && (
-        <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 6 }}>网格初始化失败：{initError}</div>
-      )}
+      <button
+        type="button"
+        className="dshe-btn"
+        aria-expanded={fullscreen}
+        onClick={() => setFullscreen((value) => !value)}
+      >
+        {t(fullscreen ? 'exitFullscreen' : 'fullscreen')}
+      </button>
     </div>
   )
-}
-
-/** M3: render repair diffs (old → new) from excel_autofix / excel_task results. */
-function DiffFromResult(result: unknown): ReactNode {
-  const record = result as Record<string, unknown>
-  const repairs = Array.isArray(record.repairs) ? (record.repairs as RepairLike[]) : []
-  const rows: Array<{ id: string; old: string; next: string }> = []
-  for (const repair of repairs) {
-    if (typeof repair.id !== 'string') continue
-    rows.push({
-      id: repair.id,
-      old: String(repair.oldValue ?? ''),
-      next: String(repair.newValue ?? ''),
-    })
-  }
-  const stepRows: string[] = []
-  if (Array.isArray(record.steps)) {
-    for (const step of record.steps as Array<{ name?: unknown; validation?: { before?: unknown; after?: unknown; fixed?: unknown } }>) {
-      const validation = step.validation
-      if (validation) {
-        stepRows.push(`${String(step.name ?? '')}: 修复前 ${String(validation.before ?? '?')} 异常 → 修复后 ${String(validation.after ?? '?')}（修复 ${String(validation.fixed ?? 0)} 处）`)
-      }
-    }
-  }
-  const lines: string[] = []
-  if (typeof record.message === 'string') lines.push(record.message)
-  if (typeof record.repairedPath === 'string') lines.push(`输出：${record.repairedPath}`)
-  if (typeof record.outputPath === 'string') lines.push(`输出：${record.outputPath}`)
-  const nodes: ReactNode[] = []
-  if (lines.length > 0) {
-    nodes.push(<pre key="msg" style={{ fontSize: 12, whiteSpace: 'pre-wrap', margin: '0 0 8px' }}>{lines.join('\n')}</pre>)
-  }
-  if (stepRows.length > 0) {
-    nodes.push(<pre key="steps" style={{ fontSize: 12, whiteSpace: 'pre-wrap', margin: '0 0 8px' }}>{stepRows.join('\n')}</pre>)
-  }
-  if (rows.length > 0) {
-    const cellStyle = (header: boolean): React.CSSProperties => ({
-      border: '1px solid #ddd',
-      padding: '4px 8px',
-      textAlign: 'left',
-      fontSize: 12,
-      background: header ? '#f3f4f6' : undefined,
-    })
-    nodes.push(
-      <table key="diff" style={{ borderCollapse: 'collapse', width: '100%' }}>
-        <thead>
-          <tr>
-            {['单元格', '修复前', '修复后'].map((label) => <th key={label} style={cellStyle(true)}>{label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td style={cellStyle(false)}>{row.id}</td>
-              <td style={{ ...cellStyle(false), textDecoration: 'line-through', color: '#b91c1c' }}>{row.old}</td>
-              <td style={{ ...cellStyle(false), color: '#15803d' }}>{row.next}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>,
-    )
-  }
-  return nodes.length > 0 ? <div>{nodes}</div> : null
-}
-
-/** Rendered capability menu for excel_menu results. */
-function MenuFromResult(result: unknown): ReactNode {
-  const record = result as Record<string, unknown>
-  const suggestions = Array.isArray(record.suggestions) ? (record.suggestions as MenuSuggestionLike[]) : []
-  const items = suggestions
-    .map((suggestion, index) => ({
-      id: String(suggestion.id ?? index + 1),
-      title: String(suggestion.title ?? ''),
-      description: String(suggestion.description ?? ''),
-      example: String(suggestion.example ?? ''),
-    }))
-    .filter((item) => item.title !== '')
-  const summary = typeof record.summary === 'string' ? record.summary : ''
-  const nodes: ReactNode[] = []
-  if (summary) nodes.push(<pre key="summary" style={{ fontSize: 12, whiteSpace: 'pre-wrap', margin: '0 0 8px' }}>{summary}</pre>)
-  nodes.push(
-    <ol key="menu" style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>
-      {items.map((item) => (
-        <li key={item.id} style={{ marginBottom: 6 }}>
-          <div style={{ fontWeight: 600 }}>{item.title}</div>
-          <div style={{ color: '#6b7280' }}>{item.description}</div>
-          {item.example && <div style={{ color: '#2563eb', fontFamily: 'monospace' }}>例：{item.example}</div>}
-        </li>
+  const tabs = (
+    <div className="dshe-sheet-tabs" role="tablist" aria-label={t('sheets')}>
+      {sheets.map((sheet, index) => (
+        <button
+          key={`${index}:${sheet.sheet}`}
+          type="button"
+          role="tab"
+          aria-selected={index === currentIndex}
+          className={`dshe-sheet-tab${index === currentIndex ? ' dshe-sheet-tab--active' : ''}`}
+          onClick={() => setActiveIndex(index)}
+        >
+          {sheet.sheet}
+        </button>
       ))}
-    </ol>,
+    </div>
   )
-  return <div>{nodes}</div>
+  const grid = (
+    <>
+      {chrome}
+      {tabs}
+      <div
+        ref={ref}
+        className={`dshe-grid-frame${fullscreen ? '' : ' dshe-grid-frame--inline'}`}
+      />
+      {truncationNotice !== null && (
+        <p className="dshe-status dshe-status--warn" role="status">▲ {truncationNotice}</p>
+      )}
+      {initError !== null && (
+        <p className="dshe-status dshe-status--error" role="status">✕ {t('gridInitFailed', { message: initError })}</p>
+      )}
+    </>
+  )
+  return fullscreen
+    ? <div className="dshe dshe-overlay">{grid}</div>
+    : <div className="dshe-grid-shell">{grid}</div>
 }
 
-/** Rendered findings list for excel_insight results. */
-function InsightFromResult(result: unknown): ReactNode {
-  const record = result as Record<string, unknown>
-  const sheets = Array.isArray(record.sheets) ? record.sheets as Array<Record<string, unknown>> : []
-  const findings: Array<{ severity: string; message: string }> = []
-  for (const sheet of sheets) {
-    const list = Array.isArray(sheet.findings) ? sheet.findings as Array<Record<string, unknown>> : []
-    for (const finding of list) {
-      findings.push({
-        severity: String(finding.severity ?? 'info'),
-        message: String(finding.message ?? ''),
-      })
-    }
-  }
-  const suggestions = Array.isArray(record.suggestions) ? (record.suggestions as unknown[]) : []
-  const nodes: ReactNode[] = []
-  if (typeof record.summary === 'string') {
-    nodes.push(<pre key="summary" style={{ fontSize: 12, whiteSpace: 'pre-wrap', margin: '0 0 8px' }}>{record.summary}</pre>)
-  }
-  for (const finding of findings) {
-    const color = finding.severity === 'alert' ? '#b91c1c' : finding.severity === 'warn' ? '#b45309' : '#1f2937'
-    nodes.push(<div key={finding.message} style={{ fontSize: 12, color, marginBottom: 4 }}>• {finding.message}</div>)
-  }
-  if (suggestions.length > 0) {
-    nodes.push(<pre key="suggestions" style={{ fontSize: 12, whiteSpace: 'pre-wrap', margin: '8px 0 0' }}>{suggestions.join('\n')}</pre>)
-  }
-  return nodes.length > 0 ? <div>{nodes}</div> : null
-}
-
-/** Toolview for one excel_* tool: spreadsheet grid, repair diff, or summary. */
+/** Toolview for one excel_* tool: spreadsheet grid, report card, or fallback. */
 export function ExcelToolView(props: ToolCallViewProps): ReactNode {
-  const { toolName, block, inputActions } = props
+  const { toolName, block, inputActions, openFile } = props as unknown as {
+    toolName: string
+    block: ToolCallViewProps['block']
+    inputActions?: { setDraft?: (text: string) => void; submit?: () => void }
+    openFile?: (path: string) => void
+    sessionId?: string | number
+  }
   const [savedNote, setSavedNote] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [dataVersion, setDataVersion] = useState(0)
+  /** Local display values kept after an in-place edit so undo can restore them. */
+  const [overrides, setOverrides] = useState<Record<string, string | null>>({})
+  /** The last in-place edit; `/excel-undo` reverts exactly one edit. */
+  const undoTarget = useRef<{ id: string; previous: string | null } | null>(null)
   const text = settledText(block)
   /**
    * Parse once per result, not once per render.
@@ -452,8 +356,22 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
       return null
     }
   }, [text])
+  // A new tool result is the source of truth; local undo overlays belong only
+  // to the result they were recorded against.
+  useEffect(() => { setOverrides({}) }, [text])
+  const parsedSheets = parsed !== null && typeof parsed === 'object'
+    && Array.isArray((parsed as TableShape).sheets)
+    ? (parsed as TableShape).sheets!
+    : null
+  const displaySheets = useMemo(
+    () => parsedSheets === null ? null : applyCellOverrides(parsedSheets, overrides),
+    [parsedSheets, overrides],
+  )
   if (text === null) return null
   const canEdit = TABLE_TOOLS.has(toolName) && typeof inputActions?.setDraft === 'function'
+  const useText: UseText | undefined = typeof inputActions?.setDraft === 'function'
+    ? (value) => inputActions.setDraft!(value)
+    : undefined
   if (TABLE_TOOLS.has(toolName) && parsed !== null) {
     const value = parsed as TableShape
     if (Array.isArray(value.sheets) && value.sheets.length > 0) {
@@ -462,14 +380,14 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
       const inPlace = Boolean(filePath && commandsRemote)
       const commitEdit = async (cellId: string, newValue: string, sheetName: string | null) => {
         if (sheetName === null) {
-          setSavedNote({ kind: 'error', text: '当前工作表无法对应到文件里的表（可能被改名或新建），改动未提交；请切回原有工作表。' })
+          setSavedNote({ kind: 'error', text: t('sheetMismatch') })
           return
         }
         if (!inPlace || !filePath) {
           if (!newValue) return
-          const instruction = `请把 ${cellId} 的值改成 ${newValue}，用 excel_operate 的 set 执行，完成后用 excel_read 重新预览并回复“完成”。`
-          inputActions.setDraft(instruction)
-          inputActions.submit()
+          const instruction = t('setInstruction', { cell: cellId, value: newValue })
+          inputActions?.setDraft?.(instruction)
+          inputActions?.submit?.()
           return
         }
         try {
@@ -478,12 +396,16 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
             String(props.sessionId),
           )
           if (result.kind === 'success') {
-            setSavedNote({ kind: 'success', text: `已就地保存：${result.text ?? `${cellId} = ${newValue}`}` })
+            undoTarget.current = {
+              id: cellId,
+              previous: findCellText(displaySheets ?? value.sheets ?? [], cellId),
+            }
+            setSavedNote({ kind: 'success', text: t('savedInPlace', { message: result.text ?? `${cellId} = ${newValue}` }) })
           } else {
-            setSavedNote({ kind: 'error', text: `保存失败：${result.text ?? '未知错误'}` })
+            setSavedNote({ kind: 'error', text: t('saveFailed', { message: result.text ?? t('unknownError') }) })
           }
         } catch (error) {
-          setSavedNote({ kind: 'error', text: `保存失败：${error instanceof Error ? error.message : String(error)}` })
+          setSavedNote({ kind: 'error', text: t('saveFailed', { message: error instanceof Error ? error.message : String(error) }) })
         }
       }
       const rollback = async () => {
@@ -494,40 +416,41 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
             String(props.sessionId),
           )
           if (result.kind === 'success') {
+            const target = undoTarget.current
+            if (target !== null) {
+              setOverrides((current) => ({ ...current, [target.id]: target.previous }))
+              undoTarget.current = null
+            }
             setDataVersion((version) => version + 1)
-            setSavedNote({ kind: 'success', text: `已回滚：${result.text ?? ''}` })
+            setSavedNote({ kind: 'success', text: t('rolledBack', { message: result.text ?? '' }) })
           } else {
-            setSavedNote({ kind: 'error', text: `回滚失败：${result.text ?? '未知错误'}` })
+            setSavedNote({ kind: 'error', text: t('rollbackFailed', { message: result.text ?? t('unknownError') }) })
           }
         } catch (error) {
-          setSavedNote({ kind: 'error', text: `回滚失败：${error instanceof Error ? error.message : String(error)}` })
+          setSavedNote({ kind: 'error', text: t('rollbackFailed', { message: error instanceof Error ? error.message : String(error) }) })
         }
       }
       return (
-        <div>
+        <div className="dshe">
           <SpreadsheetView
             key={dataVersion}
-            sheets={value.sheets}
+            sheets={displaySheets ?? value.sheets}
             editable={canEdit || inPlace}
             onCellEdited={commitEdit}
           />
           {savedNote !== null && (
-            <div style={{ fontSize: 11, color: savedNote.kind === 'success' ? '#15803d' : '#b91c1c', marginTop: 6 }}>
-              {savedNote.text}
-            </div>
+            <p className={`dshe-status dshe-status--${savedNote.kind}`} role="status">
+              {savedNote.kind === 'success' ? '✓' : '✕'} {savedNote.text}
+            </p>
           )}
           {(canEdit || inPlace) && (
-            <div style={{ fontSize: 11, color: '#6b7280', marginTop: 6 }}>
-              {inPlace
-                ? '改完回车 = 就地保存本地文件（自动备份 .bak，可撤销）'
-                : '改完回车：变更会通过对话让 agent 执行 set 并重新预览'}
+            <div className="dshe-grid-bar" style={{ marginTop: 6 }}>
+              <span className="dshe-note">
+                {t(inPlace ? 'inPlaceSave' : 'inlineSave')}
+              </span>
               {inPlace && (
-                <button
-                  type="button"
-                  onClick={() => { void rollback() }}
-                  style={{ marginLeft: 10, fontSize: 11, cursor: 'pointer' }}
-                >
-                  撤销本次修改
+                <button type="button" className="dshe-btn" onClick={() => { void rollback() }}>
+                  {t('undo')}
                 </button>
               )}
             </div>
@@ -536,20 +459,21 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
       )
     }
     if (typeof value.markdown === 'string') {
-      return <pre style={{ fontSize: 12, overflow: 'auto', whiteSpace: 'pre-wrap', maxHeight: 720 }}>{value.markdown}</pre>
+      return <pre className="dshe dshe-fallback">{value.markdown}</pre>
     }
   }
   if (DIFF_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
-    const diff = DiffFromResult(parsed)
-    if (diff !== null) return diff
+    const diff = <DiffView data={parsed as DiffData} openFile={typeof openFile === 'function' ? (path) => openFile(path) : undefined} />
+    return diff
   }
   if (toolName === 'excel_menu' && parsed !== null && typeof parsed === 'object') {
-    const menu = MenuFromResult(parsed)
-    if (menu !== null) return menu
+    return <MenuView data={parsed as MenuData} useText={useText} />
   }
   if (toolName === 'excel_insight' && parsed !== null && typeof parsed === 'object') {
-    const insight = InsightFromResult(parsed)
-    if (insight !== null) return insight
+    return <InsightView data={parsed as InsightData} useText={useText} />
+  }
+  if (FIND_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
+    return <FindView data={parsed as FindData} />
   }
   if (SUMMARY_TOOLS.has(toolName) && parsed !== null && typeof parsed === 'object') {
     const record = parsed as Record<string, unknown>
@@ -559,17 +483,42 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
     const counts = ['before', 'after']
       .filter((key) => record[key] && typeof record[key] === 'object')
       .map((key) => `${key}: ${JSON.stringify(record[key])}`)
-    if (lines.length > 0 || counts.length > 0) {
-      return <pre style={{ fontSize: 12, overflow: 'auto', whiteSpace: 'pre-wrap', maxHeight: 720 }}>{[...lines, ...counts].join('\n')}</pre>
-    }
+    const summary = <SummaryView lines={lines} counts={counts} />
+    if (summary !== null) return summary
   }
-  return <pre style={{ fontSize: 12, overflow: 'auto', whiteSpace: 'pre-wrap', maxHeight: 720 }}>{text}</pre>
+  return <pre className="dshe dshe-fallback">{text}</pre>
 }
 
 /** Client plugin body: register the excel_* toolviews into the details column. */
 export function apply(ctx: ClientContext): void {
   commandsRemote = (ctx.get('remote.commands') as CommandsRemote | undefined) ?? null
-  for (const tool of [...TABLE_TOOLS, ...SUMMARY_TOOLS]) {
+  // Card chrome follows the Web GUI language, independently of the Host tool
+  // output language. Registering dictionaries is an owned effect so HMR
+  // replacement does not leave stale keys behind.
+  if (ctx.locale !== undefined) {
+    const locale = ctx.locale
+    ctx.effect(() => locale.register(LOCALE_NS, 'zh', LOCALE_DICTS.zh), `${LOCALE_NS}: zh`)
+    ctx.effect(() => locale.register(LOCALE_NS, 'en', LOCALE_DICTS.en), `${LOCALE_NS}: en`)
+    setTranslator(locale.bind(LOCALE_NS))
+    ctx.effect(() => () => setTranslator(), `${LOCALE_NS}: unbind`)
+  } else {
+    setTranslator()
+  }
+  // Styles live in `apply` so disposing the plugin also removes them. The host
+  // theme tokens are read lazily by CSS, so a light/dark switch needs no code.
+  const sheets = document.createElement('style')
+  sheets.dataset.plugin = 'dsh-excel-chat'
+  sheets.textContent = xspreadsheetCss
+  document.head.appendChild(sheets)
+  const views = document.createElement('style')
+  views.dataset.plugin = 'dsh-excel-chat-views'
+  views.textContent = TOOLVIEW_CSS
+  document.head.appendChild(views)
+  ctx.effect(() => () => {
+    sheets.remove()
+    views.remove()
+  }, 'dsh-excel-chat: styles')
+  for (const tool of [...TABLE_TOOLS, ...SUMMARY_TOOLS, ...FIND_TOOLS]) {
     ctx.effect(
       () => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
         { name: 'tool.call.toolview', key: tool },

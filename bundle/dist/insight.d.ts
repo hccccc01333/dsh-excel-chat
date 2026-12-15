@@ -3,16 +3,28 @@ export interface InsightFinding {
     severity: InsightSeverity;
     category: string;
     message: string;
+    /** Structured location for column-level findings; `analysis.ts` findings omit it. */
+    sheet?: string;
+    column?: string;
+    header?: string;
 }
 export interface SheetInsight {
     sheet: string;
     summary: string;
     findings: InsightFinding[];
 }
+/** A next step a person can send straight to the composer. */
+export interface InsightAction {
+    label: string;
+    prompt: string;
+}
 export interface WorkbookInsight {
     summary: string;
     sheets: SheetInsight[];
+    /** Human-readable advice, kept for compatibility and model context. */
     suggestions: string[];
+    /** Same advice as concrete, one-click commands for the Web tool card. */
+    actions: InsightAction[];
 }
 /**
  * Heuristic data insight report (ExcelGenius2-style "upload -> summary +

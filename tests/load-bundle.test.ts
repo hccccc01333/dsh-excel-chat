@@ -6,9 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountTools } from './host-runtime.ts'
 import { executeOne } from './execute-one.ts'
 
 const bundleDir = fileURLToPath(new URL('../bundle', import.meta.url))
@@ -38,10 +36,7 @@ test('plugin identity matches the package name (issue #2)', async () => {
 test('unloading the plugin unregisters its tools (issue #2 ctx.effect)', async () => {
   const plugin = await import(bundleUrl)
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   const fiber = await ctx.plugin(plugin)
   assert.ok(ctx.tools.get('excel_operate'), 'tool should be registered while loaded')
   await fiber.dispose()
@@ -51,10 +46,7 @@ test('unloading the plugin unregisters its tools (issue #2 ctx.effect)', async (
 test('built bundle loads as a plugin and runs a tool', async () => {
   const plugin = await import(bundleUrl)
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(plugin)
   const result = await executeOne(ctx, 'vera-bundle-1', 'excel_validate_formulas', {
     cells: {
@@ -82,10 +74,7 @@ test('excel_operate runs through the plugin context and re-validates', async () 
 
   const plugin = await import(bundleUrl)
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(plugin)
   const result = await executeOne(ctx, 'vera-bundle-operate-1', 'excel_operate', {
     path: input,
@@ -117,10 +106,7 @@ test('excel_task names the missing field instead of crashing on a malformed step
 
   const plugin = await import(bundleUrl)
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(plugin)
   const result = await executeOne(ctx, 'vera-bundle-task-1', 'excel_task', {
     path: input,
@@ -147,10 +133,7 @@ test('excel_read runs through the plugin context and returns lossless JSON', asy
 
   const plugin = await import(bundleUrl)
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(plugin)
   const result = await executeOne(ctx, 'vera-bundle-read-1', 'excel_read', { path: input })
   assert.equal(result.isError, false)
@@ -176,10 +159,7 @@ test('the language config option switches user-facing output', async () => {
 
   const plugin = await import(bundleUrl)
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(plugin, { language: 'en' })
   const result = await executeOne(ctx, 'vera-bundle-i18n-1', 'excel_insight', { path: input })
   assert.equal(result.isError, false)

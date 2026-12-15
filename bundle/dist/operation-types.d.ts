@@ -529,7 +529,8 @@ export type ExcelOperation = {
     op: 'addChart';
     categories: string;
     values: string;
-    type?: 'column' | 'bar' | 'line' | 'pie';
+    type?: 'column' | 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'doughnut';
+    grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';
     title?: string;
     series?: Array<{
         values: string;
@@ -541,6 +542,32 @@ export type ExcelOperation = {
     anchor?: string;
     width?: number;
     height?: number;
+} | {
+    op: 'deriveColumn';
+    range: string;
+    column: string;
+    kind: 'year' | 'month' | 'yearMonth' | 'quarter' | 'week' | 'weekday' | 'dateDiff' | 'workdays' | 'monthEnd' | 'age' | 'concat' | 'bucket';
+    sourceColumn?: string;
+    sourceColumns?: string[];
+    separator?: string;
+    endValue?: string;
+    unit?: 'day' | 'month' | 'year';
+    buckets?: string[];
+    labels?: string[];
+    header?: string;
+    numberFormat?: string;
+    overwrite?: boolean;
+} | {
+    op: 'lookupApprox';
+    source: string;
+    keyColumn: string;
+    table: string;
+    lowerBoundColumn?: string;
+    valueColumns: string[];
+    outputColumns: string[];
+    matchMode?: 'range' | 'nearest';
+    missValue?: string | number;
+    writeMode?: 'formula' | 'value';
 } | {
     op: 'insertImage';
     /** Anchor cell, sheet-qualified, e.g. "Sheet1!B2". */

@@ -3,9 +3,8 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountTools } from './host-runtime.ts'
 import { docFiles, findPinnedVersions, stampPinnedVersions } from '../scripts/doc-versions.mjs'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as plugin from '../src/index.ts'
 import { corpusTasks } from '../src/corpus/index.ts'
 
@@ -96,10 +95,9 @@ test('every corpus size stated in the docs is the corpus size', () => {
 
 test('every tool that registers is documented, in both languages', async () => {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await mountTools(ctx)
   await ctx.plugin(plugin)
-  const registered = ctx.tools.schemas().map((schema) => schema.name)
+  const registered = ctx.tools.getAll().map((schema) => schema.name)
   await ctx.fiber.dispose()
 
   // Checking the table rather than a count: a count can be right while the table names

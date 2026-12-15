@@ -64,6 +64,12 @@ function toImageExtension(hint) {
  */
 function resolveImageExtent(options, buffer) {
     const { width, height } = options;
+    if (width !== undefined && (!Number.isFinite(width) || width <= 0)) {
+        throw new Error('insertImage width must be a positive number of pixels');
+    }
+    if (height !== undefined && (!Number.isFinite(height) || height <= 0)) {
+        throw new Error('insertImage height must be a positive number of pixels');
+    }
     if (width !== undefined && height !== undefined)
         return { width, height };
     const intrinsic = readImageSize(buffer);

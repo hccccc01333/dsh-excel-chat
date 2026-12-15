@@ -31,6 +31,8 @@ import { exportCsv, importCsv } from './op/csv.ts'
 import { insertImageIntoSheet } from './op/images.ts'
 import { buildChartSpec } from './op/charts.ts'
 import { buildPivot } from './op/pivot-table.ts'
+import { deriveColumn } from './op/derive.ts'
+import { lookupApprox } from './op/lookup.ts'
 import { applyFill, applyMerge, clearRange, copyRange, duplicateSheet, fillSeries, findReplace, mergeEqualRuns, renameSheetReferences, transposeRange } from './op/editing.ts'
 import { applyPageSetup, displayTextOf, displayWidth } from './op/layout.ts'
 import { joinSheets } from './op/joins.ts'
@@ -696,6 +698,16 @@ export async function applyOperationsToWorkbook(
         const spec = buildPivot(workbook, operation, cacheId, partSuffix)
         annotations.pivots.push(spec)
         warnings.push({ op: index, message: t('pivot 在 {sheet} 创建了原生透视表', { sheet: spec.outputSheet }) })
+        break
+      }
+      case 'deriveColumn': {
+        const count = deriveColumn(workbook, operation)
+        warnings.push({ op: index, message: t('deriveColumn 写入了 {count} 个公式', { count }) })
+        break
+      }
+      case 'lookupApprox': {
+        const count = lookupApprox(workbook, operation)
+        warnings.push({ op: index, message: t('lookupApprox 回填了 {count} 个单元格', { count }) })
         break
       }
       case 'addChart': {

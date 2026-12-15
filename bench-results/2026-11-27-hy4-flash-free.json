@@ -1,0 +1,47 @@
+{
+    "label":  "hy4-flash-free",
+    "model":  "hy4-flash-free",
+    "provider":  "opencode-go",
+    "date":  "2026-11-27",
+    "rounds":  3,
+    "total":  146,
+    "success":  127,
+    "successRate":  0.8698630136986302,
+    "meanAccuracy":  0.9069634703196349,
+    "integrityRate":  0.952054794520548,
+    "categories":  {
+                       "editing":  {
+                                       "total":  79,
+                                       "success":  65,
+                                       "successRate":  0.8227848101265823
+                                   },
+                       "analysis":  {
+                                        "total":  27,
+                                        "success":  24,
+                                        "successRate":  0.8888888888888888
+                                    },
+                       "formula":  {
+                                       "total":  22,
+                                       "success":  22,
+                                       "successRate":  1
+                                   },
+                       "workflow":  {
+                                        "total":  18,
+                                        "success":  16,
+                                        "successRate":  0.8888888888888888
+                                    }
+                   },
+    "failureBreakdown":  {
+                             "intent":  0,
+                             "semantic":  1,
+                             "planning":  6,
+                             "tool-selection":  0,
+                             "argument":  7,
+                             "execution":  1,
+                             "infrastructure":  0,
+                             "verification":  0,
+                             "replan":  4,
+                             "other":  0
+                         },
+    "provenance":  "OPENCODE_GO_API_KEY read from running DSH process environment; endpoint https://opencode.ai/inference/go/openai/v1; x-opencode-session=dsh-harness; LLM_BENCH_OUT=hy4-flash-free-replan-hints.jsonl"
+}

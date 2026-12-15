@@ -6,10 +6,13 @@ import {
   INLINE_RENDER_COLS,
   INLINE_RENDER_ROWS,
   activeSheetName,
+  applyCellOverrides,
   cellText,
+  findCellText,
   columnName,
   measureSheets,
   parseCellId,
+  selectSheet,
   toGridData,
   type TableSheetShape,
 } from '../src/client/view-model.ts'
@@ -30,6 +33,38 @@ test('cellText prefers the formula and stringifies the rest', () => {
   assert.equal(cellText(0), '0')
   assert.equal(cellText('产品'), '产品')
   assert.equal(cellText({ richText: [] }), '{"richText":[]}')
+})
+
+test('selectSheet hands the grid exactly one sheet, even for a stale index', () => {
+  const sheets: TableSheetShape[] = [
+    { sheet: '订单', cells: [{ id: '订单!A1', value: 'x' }] },
+    { sheet: '其他', cells: [{ id: '其他!A1', value: 'y' }] },
+  ]
+  assert.deepEqual(selectSheet(sheets, 1), [sheets[1]])
+  assert.deepEqual(selectSheet(sheets, 99), [sheets[1]])
+  assert.deepEqual(selectSheet(sheets, -1), [sheets[0]])
+  assert.deepEqual(toGridData(selectSheet(sheets, 1))[0]!.name, '其他')
+})
+
+test('findCellText and applyCellOverrides restore a cell after an undo', () => {
+  const sheets: TableSheetShape[] = [
+    { sheet: '订单', cells: [
+      { id: '订单!A1', value: '产品' },
+      { id: '订单!B2', value: 7, formula: 'A2*2' },
+    ] },
+    { sheet: '其他', cells: [{ id: '其他!A1', value: 'X' }] },
+  ]
+  assert.equal(findCellText(sheets, '订单!B2'), 'A2*2')
+  assert.equal(findCellText(sheets, '其他!A1'), 'X')
+  assert.equal(findCellText(sheets, '其他!B9'), null)
+
+  const restored = applyCellOverrides(sheets, { '订单!B2': 'A2*2', '其他!B9': null })
+  assert.equal(findCellText(restored, '订单!B2'), 'A2*2')
+  assert.equal(findCellText(restored, '其他!B9'), '')
+  assert.equal(findCellText(restored, '其他!A1'), 'X')
+  assert.deepEqual(toGridData(restored)[0]!.rows[1]?.cells[1], { text: 'A2*2' })
+  // The original result is untouched, so a later fresh read still wins.
+  assert.equal(findCellText(sheets, '其他!B9'), null)
 })
 
 test('parseCellId reads sheet-qualified A1 addresses and rejects the rest', () => {

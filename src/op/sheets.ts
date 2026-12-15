@@ -9,7 +9,7 @@ import { columnToNumber, numberToColumn } from '../formula.ts'
 import { t } from '../i18n.ts'
 import { cellContent } from '../workbook.ts'
 import type { ExcelOperation } from '../operation-types.ts'
-import { absoluteColumnRef, findSheet, parseRange, parseTargetCell, qualifySheetName, requireSheet, resolveCell } from './core.ts'
+import { absoluteColumnRef, findSheet, formulaString, parseRange, parseTargetCell, qualifySheetName, requireSheet, resolveCell } from './core.ts'
 
 export function setHyperlink(workbook: ExcelJS.Workbook, options: Extract<ExcelOperation, { op: 'setHyperlink' }>): void {
   const cell = resolveCell(workbook, options.cell)
@@ -24,7 +24,7 @@ export function setHyperlink(workbook: ExcelJS.Workbook, options: Extract<ExcelO
     // navigates correctly. The location's sheet name is quoted if needed.
     const loc = internalLinkLocation(options.location)
     const label = text ?? options.location.replace(/^#/, '')
-    cell.value = { formula: `HYPERLINK("${loc}","${label.replaceAll('"', '""')}")` }
+    cell.value = { formula: `HYPERLINK(${formulaString(loc)},${formulaString(label)})` }
     return
   }
   throw new Error('setHyperlink requires url (external) or location (internal, e.g. "Sheet2!A1")')

@@ -6,9 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountTools } from './host-runtime.ts'
 import { buildCorpusWorkbook } from '../src/corpus/helpers.ts'
 import { readWorkbookCells } from '../src/workbook.ts'
 import { executeOne } from './execute-one.ts'
@@ -48,6 +46,7 @@ const EXPECTED_TOOLS = [
   'excel_explain_formula',
   'excel_export_charts',
   'excel_export_pdf',
+  'excel_find',
   'excel_find_errors',
   'excel_health_report',
   'excel_insight',
@@ -85,10 +84,7 @@ interface Host {
 async function boot(options: { withCommands?: boolean } = {}): Promise<Host & { commands: string[] }> {
   const plugin = await import(bundleUrl)
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
 
   const commands: string[] = []
   if (options.withCommands !== false) {
@@ -133,7 +129,7 @@ test('the installed host satisfies the bundle peer range', async () => {
 
 test('the built bundle registers every tool, by name', async () => {
   const { ctx, dispose } = await boot()
-  const registered = ctx.tools.schemas().map((schema) => schema.name).sort()
+  const registered = ctx.tools.getAll().map((schema) => schema.name).sort()
 
   // Named, not counted: a missing tool has to say which one.
   assert.deepEqual(
@@ -151,7 +147,7 @@ test('the built bundle registers every tool, by name', async () => {
 
 test('every registered tool has a usable schema', async () => {
   const { ctx, dispose } = await boot()
-  for (const schema of ctx.tools.schemas()) {
+  for (const schema of ctx.tools.getAll()) {
     assert.ok(schema.name.length > 0, 'a tool registered with an empty name')
     assert.ok(schema.description && schema.description.length > 20, `${schema.name} has no real description`)
     // The model picks a tool by its description; one that says nothing is a broken tool
@@ -169,16 +165,16 @@ test('the slash commands register when the host offers a command service', async
 
 test('unloading removes every tool and command', async () => {
   const { ctx, dispose } = await boot()
-  assert.equal(ctx.tools.schemas().length, EXPECTED_TOOLS.length)
+  assert.equal(ctx.tools.getAll().length, EXPECTED_TOOLS.length)
   await dispose()
   // A plugin that leaves tools behind after unload breaks reload in a long session.
-  assert.deepEqual(ctx.tools.schemas().map((schema) => schema.name), [], 'tools survived unload')
+  assert.deepEqual(ctx.tools.getAll().map((schema) => schema.name), [], 'tools survived unload')
 })
 
 test('the plugin still loads on a host without a command service', async () => {
   const { ctx, commands, dispose } = await boot({ withCommands: false })
   assert.deepEqual(commands, [], 'no commands should be registered without the service')
-  assert.equal(ctx.tools.schemas().length, EXPECTED_TOOLS.length, 'tools must not depend on commands')
+  assert.equal(ctx.tools.getAll().length, EXPECTED_TOOLS.length, 'tools must not depend on commands')
   await dispose()
 })
 

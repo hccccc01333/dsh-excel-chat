@@ -1,7 +1,7 @@
 import { columnToNumber, numberToColumn, parseCellId } from '../formula.js';
 import { t } from '../i18n.js';
 import { contentToCellValue } from '../workbook.js';
-import { RANGE_LINE, cellContentOf, findSheet, parseRange, parseTargetCell, requireSheet, resolveCell, shiftFormulaReferences, writeContent } from './core.js';
+import { RANGE_LINE, cellContentOf, findSheet, parseRange, parseTargetCell, qualifySheetName, requireSheet, resolveCell, shiftFormulaReferences, writeContent } from './core.js';
 export function applyFill(workbook, sourceId, targetRange) {
     const source = resolveCell(workbook, sourceId);
     const sourceCell = parseCellId(sourceId);
@@ -272,11 +272,12 @@ export function duplicateSheet(workbook, name, newName) {
 export function renameSheetReferences(workbook, oldName, newName) {
     const oldQuoted = `'${oldName.replace(/'/g, "''")}'!`;
     const newQuoted = `'${newName.replace(/'/g, "''")}'!`;
-    const newBare = `${newName}!`;
+    const newBare = `${qualifySheetName(newName)}!`;
     // Bare references need token boundaries so renaming "A" does not corrupt
     // "AA!" (oldBare is a substring of "AA!"). Match only when the name is not
-    // preceded by an identifier char / quote / $ and is followed by a cell ref.
-    const bareRef = new RegExp(`(?<![A-Za-z0-9_$'])${escapeRegExp(oldName)}!(?=[A-Za-z$])`, 'g');
+    // preceded by an identifier char (including CJK) / quote / $ and is followed
+    // by a cell ref.
+    const bareRef = new RegExp(`(?<![\\p{L}\\p{N}_$'])${escapeRegExp(oldName)}!(?=[A-Za-z$])`, 'gu');
     workbook.eachSheet((sheet) => {
         sheet.eachRow({ includeEmpty: false }, (row) => {
             row.eachCell({ includeEmpty: false }, (cell) => {

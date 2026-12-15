@@ -22,7 +22,6 @@ export async function buildWorkbookInsight(path, sheet) {
             target.findings.push(analysisToInsight(finding));
     }
     const findings = sheetInsights.flatMap((entry) => entry.findings);
-    const suggestions = buildSuggestions(profile, findings);
     return {
         summary: t('共 {sheets} 个工作表；{alerts} 个重点、{warns} 个提示。', {
             sheets: profile.sheetCount,
@@ -30,7 +29,8 @@ export async function buildWorkbookInsight(path, sheet) {
             warns: findings.filter((f) => f.severity === 'warn').length,
         }),
         sheets: sheetInsights,
-        suggestions,
+        suggestions: buildSuggestions(profile, findings),
+        actions: buildActions(profile, findings),
     };
 }
 /**
@@ -70,6 +70,9 @@ function insightForSheet(sheet) {
             findings.push({
                 severity: ratio >= 0.2 ? 'warn' : 'info',
                 category: 'missing',
+                sheet: sheet.sheet,
+                column: column.column,
+                header: column.header,
                 message: t('{label} 有 {count} 个空值（{percent}%）。', {
                     label,
                     count: column.missing,
@@ -81,6 +84,9 @@ function insightForSheet(sheet) {
             findings.push({
                 severity: 'warn',
                 category: 'duplicate',
+                sheet: sheet.sheet,
+                column: column.column,
+                header: column.header,
                 message: t('{label} 值分布很集中，疑似存在大量重复值。', { label }),
             });
         }
@@ -89,6 +95,9 @@ function insightForSheet(sheet) {
                 findings.push({
                     severity: 'warn',
                     category: 'outlier',
+                    sheet: sheet.sheet,
+                    column: column.column,
+                    header: column.header,
                     message: t('{label} 最大值 {max} 远高于均值 {mean}，疑似存在异常大值。', {
                         label,
                         max: column.max,
@@ -100,6 +109,9 @@ function insightForSheet(sheet) {
                 findings.push({
                     severity: 'warn',
                     category: 'negative',
+                    sheet: sheet.sheet,
+                    column: column.column,
+                    header: column.header,
                     message: t('{label} 出现负数（最小值 {min}），请确认是否为退款/冲销。', { label, min: column.min }),
                 });
             }
@@ -108,6 +120,9 @@ function insightForSheet(sheet) {
             findings.push({
                 severity: 'info',
                 category: 'whitespace',
+                sheet: sheet.sheet,
+                column: column.column,
+                header: column.header,
                 message: t('{label} 存在首尾空格，建议 trimText。', { label }),
             });
         }
@@ -116,6 +131,7 @@ function insightForSheet(sheet) {
         findings.push({
             severity: 'info',
             category: 'formula',
+            sheet: sheet.sheet,
             message: t('{sheet} 含 {count} 个公式，可运行 excel_autofix 体检并修复。', {
                 sheet: sheet.sheet,
                 count: sheet.formulaCells,
@@ -145,4 +161,70 @@ function buildSuggestions(profile, findings) {
     if (suggestions.length === 0)
         suggestions.push(t('未发现明显数据问题；可继续做报表（report）、透视或图表。'));
     return suggestions;
+}
+/**
+ * Advice above is written for a model to interpret; the Web card also needs a
+ * command a person can send as-is. Prefer the actual sheet/column from a finding
+ * so the prompt names a real place in the workbook instead of saying "fill
+ * missing values somewhere". Structured fields are absent on analytical
+ * findings, which only carry a prose message.
+ */
+function buildActions(profile, findings) {
+    const actions = [];
+    const columnFinding = (category) => findings.find((f) => f.category === category && f.sheet !== undefined && f.column !== undefined);
+    const missing = columnFinding('missing');
+    if (missing) {
+        const value = { sheet: missing.sheet, header: missing.header ?? missing.column };
+        actions.push({
+            label: t('补 {header} 空值', value),
+            prompt: t('把 {sheet} 的 {header} 空值填 0', value),
+        });
+    }
+    const duplicate = columnFinding('duplicate');
+    if (duplicate) {
+        const value = { sheet: duplicate.sheet, header: duplicate.header ?? duplicate.column };
+        actions.push({
+            label: t('按 {header} 去重', value),
+            prompt: t('把 {sheet} 按“{header}”去重', value),
+        });
+    }
+    const whitespace = columnFinding('whitespace');
+    if (whitespace) {
+        const value = { sheet: whitespace.sheet, header: whitespace.header ?? whitespace.column };
+        actions.push({
+            label: t('清理 {header} 空格', value),
+            prompt: t('把 {sheet} 的 {header} 去掉首尾空格', value),
+        });
+    }
+    const outlier = columnFinding('outlier') ?? columnFinding('negative');
+    if (outlier) {
+        const value = { sheet: outlier.sheet, header: outlier.header ?? outlier.column };
+        actions.push({
+            label: t('标出 {header} 异常值', value),
+            prompt: t('用条件格式把 {sheet} 的 {header} 异常值标出来', value),
+        });
+    }
+    const formula = findings.find((f) => f.category === 'formula' && f.sheet !== undefined);
+    if (formula) {
+        actions.push({
+            label: t('体检公式'),
+            prompt: t('检查 {sheet} 的公式有没有错，不对的修掉', { sheet: formula.sheet }),
+        });
+    }
+    if (findings.some((f) => f.category === 'trend')) {
+        actions.push({ label: t('画趋势图'), prompt: t('给表格画折线图看趋势') });
+    }
+    if (findings.some((f) => f.category === 'concentration')) {
+        actions.push({ label: t('对比头部项'), prompt: t('用 crosstab 做二维对比，再把头部项标出来') });
+    }
+    if (actions.length === 0) {
+        const sheet = profile.sheets[0]?.sheet;
+        if (sheet !== undefined) {
+            actions.push({
+                label: t('做经营报表'),
+                prompt: t('用 report 给 {sheet} 做一份经营报表', { sheet }),
+            });
+        }
+    }
+    return actions;
 }

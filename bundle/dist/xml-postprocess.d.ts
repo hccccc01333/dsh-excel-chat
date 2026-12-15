@@ -46,10 +46,13 @@ export interface ChartSeries {
 }
 /** A chart ExcelJS cannot create, described entirely in worksheet coordinates. */
 export interface ChartSpec {
-    type: 'column' | 'bar' | 'line' | 'pie';
+    type: 'column' | 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'doughnut';
+    grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';
     title?: string;
     categoryRef: string;
     categories: string[];
+    /** Numeric X values for scatter charts. */
+    categoryValues?: number[];
     series: ChartSeries[];
     legend?: boolean;
     xAxisTitle?: string;

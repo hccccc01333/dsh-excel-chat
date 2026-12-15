@@ -59,11 +59,11 @@ genuinely drive Excel — charts, native pivot tables, PDF export — require Wi
 ## Contents
 
 - [Why this exists](#why-this-exists) · [What's new](#whats-new)
-- [In action](#in-action-real-screenshots-from-the-conversation) · [Architecture](#architecture) · [Five-minute start](#five-minute-start)
+- [In action](#in-action-tool-result-cards) · [Architecture](#architecture) · [Five-minute start](#five-minute-start)
 - [Tools](#tools) · [Benchmarks and reliability](#benchmarks-and-reliability)
 - [Known limitations](#known-limitations) · [Links](#links)
 
-## In action (real screenshots from the conversation)
+## In action (tool result cards)
 
 | Capability menu: hand it a file, get options | Data insight: problems found for you |
 | --- | --- |
@@ -79,9 +79,10 @@ engine's own output.
 
 ![A silently broken formula, found and repaired](assets/before-after.png)
 
-All four screenshots come from a real model calling the tools inside DeepSeek Harness Web,
-rendered inline in the message stream: capability menu, issue list, editable table, and the
-before/after repair diff.
+The four previews are rendered from the actual JSON shape each tool returns, showing the new
+cards as they appear inline in the message stream: capability menu, issue list, editable table,
+and the before/after repair diff. Colors follow the host light/dark theme. Regenerate with
+`node scripts/toolview-preview.mjs --render`; the data comes from the repository's sample.
 
 ## Architecture
 
@@ -210,15 +211,16 @@ Grouped by **what you want to do**, not by source module.
 | `excel_preview` | Table preview: renders the requested sheet or range as a Markdown table (visible inline) plus an HTML preview file. Answers "what does this table look like" |
 | `excel_menu` | Can't describe what you want? Hand it a file and get a menu — a one-line summary of what's inside, then options for cleaning, filling blanks, reports, pivots, charts, health checks, notifications and role templates, each with example wording you can just pick |
 | `excel_insight` | Data insight: a one-line summary plus heuristic checks for missing values, duplicates, outliers, negatives, stray whitespace and formulas, **analytical findings (a measure trending across periods, a measure concentrated in a few categories)**, and next-step suggestions. Answers "what's wrong with this sheet", "what is this sheet trending towards" and "summarise it for me" |
+| `excel_find` | Workbook-wide find: literal, whole-cell or regex search across every sheet (or one named sheet), optionally case-sensitive and limited to values or formulas; returns sheet-qualified cell ids and the matched fragment without dumping whole sheets |
 
 ### Change the file
 
 | Tool | What it does |
 |---|---|
-| `excel_operate` | Fine-grained Excel operations — **80 kinds**: values, row and column edits, sorting, report templates, pivot tables, joins, conditional formatting, and most other formatting and structure operations. The full inventory is in the fold below. |
+| `excel_operate` | Fine-grained Excel operations — **82 kinds**: values, row and column edits, sorting, report templates, pivot tables, joins, interval lookups, derived columns, conditional formatting, and most other formatting and structure operations. The full inventory is in the fold below. |
 
 <details>
-<summary><b><code>excel_operate</code>: the 80 operations (click)</b></summary>
+<summary><b><code>excel_operate</code>: the 82 operations (click)</b></summary>
 
 Fine-grained Excel operations: set values, fill / series, insert and delete rows and columns, copy / move / transpose / values-only paste, format painter (copyStyle), formula-to-value (freezeFormulas), unique values (uniqueValues), rank column (rankColumn), sorting (multi-key / by fill or font colour / custom list), the `report` one-shot template (sort + subtotals + dynamic SUMIFS + filter + style + freeze + number format), subtotals, dynamic pivot-style summaries, two-dimensional crosstabs (crosstab), exact keyed backfill from a second table (joinSheets — VLOOKUP without formulas), advanced filters, styling (size / font / border / strikethrough / rotation / indent), data validation, conditional formatting (data bars / colour scales / icon sets), autofilter, structured tables, page setup, headers and footers (headerFooter), manual page breaks (rowPageBreaks), print titles (printTitles), defined names, freeze and unfreeze panes, zoom (setZoom), gridline toggle (showGridLines), formula view (showFormulas), hidden rows and columns (hideRows/hideColumns), row and column grouping (groupRows/groupColumns), content-based column widths (autoFitColumnWidths), hyperlinks (internal and external URLs), cell comments (addComment), per-row trend sparklines (addSparklines), embedded images (insertImage — png/jpeg/gif with explicit pixel size, implemented at the XML layer and cross-platform without Excel), CSV import and export (importCsv/exportCsv, export guards against formula injection by default), find and replace, sheet protection (fine-grained permissions), mail merge, sheet management (add / rename / delete / duplicate / hide / tab colour / reorder via moveSheet), document properties and recalculate-on-open (setWorkbookProperties), merge, unmerge all (unmergeAll), data cleaning (dedupe / fill missing / remove empty rows and columns / trim / case conversion / fullwidth-to-halfwidth / split columns by delimiter or fixed width / range clearing via clearRange), whole-row conditional highlighting (highlightRows) and two-table fuzzy matching (fuzzyMatch); formulas are re-validated afterwards and an audit log is written
 
@@ -255,10 +257,12 @@ Fine-grained Excel operations: set values, fill / series, insert and delete rows
 
 ## Benchmarks and reliability
 
-Depth and reliability: the self-built ExcelBench lite corpus now has 144 workplace tasks,
-covering 73 of 77 operations. **On the current corpus the measured task success rate is
-88.9% (`step-5-preview-free`).** The earlier 86% (glm-5.3-flash) and 52% (DeepSeek baseline)
-came from an easier 100-task corpus and **are not comparable** — they are kept as history only.
+Depth and reliability: the self-built ExcelBench lite corpus now has 146 workplace tasks,
+covering 75 of 82 operations. **On the current corpus, `hy4-flash-free` scored 87.0% with
+4 Replan failures** (3 rounds, OpenCode Go endpoint). The old 88.9% (`step-5-preview-free`)
+was measured on 144 tasks, and the earlier 86% (glm-5.3-flash) and 52% (DeepSeek baseline)
+came from a 100-task corpus; different models and question sets **are not directly comparable** —
+they are kept as history only.
 **The per-run results table is [docs/benchmark-results.md](docs/benchmark-results.md)**
 — generated from raw run output, and you can run a row yourself. The metrics and failure
 attribution are in
@@ -283,15 +287,17 @@ The tool accepts either `cells` (a map) or `path` (an absolute `.xlsx` path) —
 - Formula parsing is a lightweight scanner, not a full grammar: quoted strings are stripped and
   cell-like tokens followed by `(` are treated as function names. The awkward shapes that
   approach invites — `1E5` ahead of a real reference, a quote doubled inside a string, `LOG10`
-  — are pinned by tests in `tests/formula.test.ts` rather than left to chance.
-- Whole-column references (`Sales!$H:$H`) do not produce cell-level dependency edges.
-- Range edges are enumerated only up to 10,000 cells; larger ranges contribute start/end edges only.
-- **The web panel edits the sheet on screen.** The grid library's edit event carries no
-  sheet identity, so the address comes from the grid's active tab. A tab renamed, added or
-  deleted inside the grid no longer maps to a sheet in the file: the edit is refused with an
-  explanation rather than silently written to a guessed sheet. Tools and the CLI are unaffected.
-- **Undo restores the file but not the panel.** `/excel-undo` puts the workbook back, and
-  the grid goes on showing the pre-undo data until the file is read again. A command result
-  carries `kind`, `text` and `sourceEventSeq` and nothing else, so the panel has no channel
-  to ask for a fresh read — closing this needs a capability the host does not expose yet.
+  — are pinned by tests in `tests/formula.test.ts` rather than left to chance. A boundary
+  review found every pinned case parses correctly today, so the scanner stays lightweight
+  rather than being replaced; the tests keep that claim honest.
+- Whole-column references (`Sales!$H:$H`) and ranges over 10,000 cells now resolve against **cells present in the workbook** rather than yielding no or corner-only edges. Cells that are merely possible in Excel's grid are not invented; empty cells outside the used area remain invisible to `excel_trace`.
+- **The web panel edits the sheet you pick in our tabs.** The grid library's edit event
+  carries no sheet identity, so the panel disables its bottom bar and renders its own tab
+  strip, handing the grid exactly one sheet at a time. The address is unambiguous, and the
+  library's browser-only rename/add/delete tabs can no longer misdirect an edit. Tools and
+  the CLI are unaffected.
+- **Undo restores the file and the panel for in-place edits.** The grid caches the value it
+  replaced before `/excel-set` and puts it back after `/excel-undo`, so the card no longer
+  shows the old edited value. This is a local display overlay, not a fresh read: an external
+  change to the file still needs a new `excel_read` / `excel_preview` result.
 

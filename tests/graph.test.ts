@@ -65,6 +65,41 @@ test('a range past the enumeration cap still links its corners', () => {
   assert.deepEqual(graph.edges.map((edge) => edge.to).sort(), ['SHEET1!A1', 'SHEET1!A20000'])
 })
 
+test('a whole-column reference links only cells that exist in that column', () => {
+  // `SUM(H:H)` spans a million rows in Excel, but a graph must not fabricate a
+  // million nodes. Real workbook cells in H resolve; other columns do not.
+  const graph = buildDependencyGraph(
+    [{ id: 'SHEET1!J1', formula: '=SUM(H:H)' }],
+    ['SHEET1!H2', 'SHEET1!H50000', 'SHEET1!I3', 'DATA!H4'],
+  )
+  assert.deepEqual(graph.edges.map((edge) => edge.to).sort(), ['SHEET1!H2', 'SHEET1!H50000'])
+})
+
+test('a cross-sheet whole-column reference stays on the referenced sheet', () => {
+  const graph = buildDependencyGraph(
+    [{ id: 'SHEET1!J1', formula: '=SUM(Data!H:H)' }],
+    ['DATA!H2', 'SHEET1!H3'],
+  )
+  assert.deepEqual(graph.edges.map((edge) => edge.to), ['DATA!H2'])
+})
+
+test('a large range links real interior cells as well as its corners', () => {
+  const graph = buildDependencyGraph(
+    [{ id: 'SHEET1!D1', formula: '=SUM(A1:A20000)' }],
+    ['SHEET1!A9000', 'SHEET1!B9000', 'SHEET1!A30000'],
+  )
+  assert.deepEqual(graph.edges.map((edge) => edge.to).sort(), [
+    'SHEET1!A1', 'SHEET1!A20000', 'SHEET1!A9000',
+  ])
+})
+
+test('the validator detects a whole-column self-reference as a cycle', () => {
+  const result = validate({ 'SHEET1!A1': '=SUM(A:A)' })
+  const circular = result.anomalies.filter((anomaly) => anomaly.kind === 'circular-reference')
+  assert.equal(circular.length, 1)
+  assert.equal(circular[0]!.cell, 'SHEET1!A1')
+})
+
 test('repeating a reference produces a single edge', () => {
   const graph = buildDependencyGraph([{ id: 'SHEET1!C1', formula: '=A1+A1+A1' }])
   assert.deepEqual(graph.edges, [{ from: 'SHEET1!C1', to: 'SHEET1!A1' }])

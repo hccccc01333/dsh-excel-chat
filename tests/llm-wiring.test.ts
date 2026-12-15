@@ -2,9 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter, LlmRuntime, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountTools } from './host-runtime.ts'
 import ExcelJS from 'exceljs'
 import { fileURLToPath } from 'node:url'
 import * as plugin from '../src/index.ts'
@@ -44,10 +42,7 @@ test('excel_repair_formulas uses ctx.llm to repair structure mismatches', async 
   await workbook.xlsx.writeFile(fixturePath)
 
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(LlmRuntime)
   ctx.llm.registerAdapter(['fake'], new FakeLlmAdapter())
   await ctx.plugin(plugin)

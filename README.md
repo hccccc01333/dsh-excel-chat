@@ -36,7 +36,7 @@
 ## 目录
 
 - [为什么用它](#为什么用它) · [最近更新](#最近更新)
-- [功能实录](#功能实录对话内真实截图) · [架构](#架构) · [5 分钟上手](#5-分钟上手)
+- [界面预览](#界面预览工具结果卡片) · [架构](#架构) · [5 分钟上手](#5-分钟上手)
 - [工具](#工具)（[先看懂文件](#先看懂文件) · [动手改文件](#动手改文件) · [公式体检与修复](#公式体检与修复这个项目的核心) · [对比与图表](#对比与图表)）
 - [评测与可靠性](#评测与可靠性) · [已知限制](#已知限制) · [相关链接](#相关链接)
 
@@ -51,7 +51,7 @@
 现在随版本一起更新的是 `npm run demo`，并且有测试钉住它的输出
 （少了一个阶段、或者修复失效了，测试会红）。一版新的界面录屏欢迎贡献。</sub>
 
-## 功能实录（对话内真实截图）
+## 界面预览（工具结果卡片）
 
 | 能力菜单：给文件就给你选项 | 数据洞察：自动发现数据问题 |
 | --- | --- |
@@ -66,8 +66,9 @@
 
 ![公式静默损坏的检出与修复](assets/before-after.png)
 
-四张截图都是 DeepSeek Harness Web 里真实模型调用工具后，在消息流工具行内
-渲染出的结果：能力菜单、问题清单、可编辑表格、修复前后差异。
+四张预览按工具实际返回的 JSON 结构渲染，展示新版在消息流工具行内的卡片效果：
+能力菜单、问题清单、可编辑表格、修复前后差异；颜色跟随 DeepSeek Harness 的亮/暗主题。
+`node scripts/toolview-preview.mjs --render` 可重新生成，数据取自仓库样例。
 
 ## 架构
 
@@ -183,17 +184,18 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
 | `excel_preview` | 表格预览：把指定表/区域渲染成 Markdown 表格（对话内直接看到）+ HTML 预览文件，回答“看看这个表长什么样” |
 | `excel_menu` | 不会描述也没关系：给文件就能拿到菜单——一句话总结表里有什么，再列出清洗/补空值/报表/透视/图表/体检/通知/岗位模板等可选方案，每个带示例话术，直接选就行 |
 | `excel_insight` | 数据洞察：一句话摘要 + 缺失/重复/异常值/负值/空格/公式等启发式体检 + **分析结论（指标按周期的趋势、指标是否集中在少数类别）** + 下一步建议，回答“这表有什么问题”“这表有什么趋势”“帮我总结一下” |
+| `excel_find` | 全工作簿查找：按文本/整格/正则搜索所有工作表（或指定表），区分大小写，可只搜值或只搜公式；返回带表名的单元格地址和命中片段，不用整表读进对话 |
 
 ### 动手改文件
 
 | 工具 | 作用 |
 |---|---|
-| `excel_operate` | 精细化 Excel 操作，**80 种**（写值、增删行列、排序、报表模板、透视、关联、条件格式、图表、嵌入图片等绝大多数格式与结构操作）——完整清单见下方折叠块 |
+| `excel_operate` | 精细化 Excel 操作，**82 种**（写值、增删行列、排序、报表模板、透视、关联、区间查找、派生列、条件格式、图表、嵌入图片等绝大多数格式与结构操作）——完整清单见下方折叠块 |
 | `excel_task` | 两种模式：`steps` 多步编排（每步自动体检公式、坏了自动修）；`goal` Agent 闭环（LLM 规划步骤 → 执行 → 验证 → 未达成自动重规划，最多 maxRounds 轮） |
 | `excel_undo` | 按 `excel_operate` 自动生成的 `.patch.json` 审计日志回滚编辑 |
 
 <details>
-<summary><b><code>excel_operate</code> 的 80 种操作（点开）</b></summary>
+<summary><b><code>excel_operate</code> 的 82 种操作（点开）</b></summary>
 
 写值、填充/序列、行列增删、复制/移动/转置/仅粘贴值、格式刷（copyStyle）、公式转值（freezeFormulas）、唯一值提取（uniqueValues）、排名列（rankColumn）、排序（多键 / 按填充色或字体色 / 自定义序列）、`report` 一键报表模板（排序+汇总+动态透视+筛选+样式+冻结+格式）、分类汇总、动态透视报表、二维交叉透视表（crosstab）、两表精确关联回填（joinSheets，无公式 VLOOKUP）、高级筛选、样式（字号/字体/边框/删除线/旋转/缩进）、数据有效性（可 `remove` 删除、`INDIRECT` 动态下拉）、条件格式（数据条/色阶/图标集）、自动筛选（可带条件：大于/小于/等于/包含等，结果写进 xlsx）、结构化表格、页面设置、页眉页脚（headerFooter）、打印分页符（rowPageBreaks）、打印标题行/列（printTitles）、命名区域、冻结/取消冻结窗格、缩放（setZoom）、网格线开关（showGridLines）、显示公式视图（showFormulas）、隐藏行列（hideRows/hideColumns）、行列分组折叠（groupRows/groupColumns）、自适应列宽（autoFitColumnWidths）、超链接（站内跳转与外部 URL）、单元格批注（addComment）、每行趋势迷你图（addSparklines）、嵌入图片（insertImage，png/jpeg/gif，可指定像素尺寸，纯 XML 层实现、跨平台不依赖 Excel）、建图表（addChart，column/bar/line/pie，支持多系列/图例/坐标轴标题，直接写进 xlsx，跨平台）、建原生透视表（pivot，含 pivotCache，支持行列交叉表、筛选与多度量，跨平台）、单元格保护（setCellProtection，锁定/解锁或隐藏公式，配合 protectSheet）、导入/导出 CSV（importCsv/exportCsv，导出默认加公式注入防护）、查找替换（整格匹配/正则/限定区域）、工作表保护（细化权限）、邮件合并、工作表管理（增删改名复制隐藏标签色/重排 moveSheet）、文档属性与打开时重算（setWorkbookProperties）、合并、取消全部合并（unmergeAll）、数据清洗（去重/填充缺失/删空行空列/去空格/大小写转换/全角半角标准化（`normalizeText` 加 `toNumber:true` 可把粘贴的金额文本转成真数字，支持千分位、货币符号、会计负数和百分比）/分列（分隔符或固定宽度）/区域清除 clearRange）、整行条件高亮（highlightRows）、两表模糊匹配（fuzzyMatch）。
 
@@ -228,9 +230,10 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
 
 ## 评测与可靠性
 
-能力深度与可靠性进展：自建评测语料 ExcelBench lite 现为 144 个职场任务，覆盖 77 个操作里的 73 个；
-**当前语料上的实测结果是 `step-5-preview-free` 88.9% 任务成功率**。早期 100 题语料上的
-86%（glm-5.3-flash）与 52%（DeepSeek 基线）题面更容易，**与当前数字不可比**，仅作历史记录。
+能力深度与可靠性进展：自建评测语料 ExcelBench lite 现为 146 个职场任务，覆盖 82 种操作里的 75 种；
+**当前语料已实测：`hy4-flash-free` 87.0% 任务成功率、Replan 失败 4 次**（3 轮、OpenCode Go 端点）。
+旧 144 题语料上的 `step-5-preview-free` 88.9%、早期 100 题语料上的
+86%（glm-5.3-flash）与 52%（DeepSeek 基线）使用了不同模型/题面，**不可直接比较**，仅作历史记录。
 **逐次跑分的公开结果表见 [docs/benchmark-results.md](docs/benchmark-results.md)**
 （由原始输出生成，你可以自己跑一行加进去）；指标与失败归因见 [docs/benchmark.md](docs/benchmark.md)；右侧可编辑 Excel
 面板的设计与实测见 [docs/web-panel.md](docs/web-panel.md)。
@@ -255,15 +258,17 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
 - Formula parsing is a lightweight scanner, not a full grammar: quoted strings are stripped and
   cell-like tokens followed by `(` are treated as function names. The awkward shapes that
   approach invites — `1E5` ahead of a real reference, a quote doubled inside a string, `LOG10`
-  — are pinned by tests in `tests/formula.test.ts` rather than left to chance.
-- Whole-column references (`Sales!$H:$H`) do not produce cell-level dependency edges.
-- Range edges are enumerated only up to 10,000 cells; larger ranges contribute start/end edges only.
-- **The web panel edits the sheet on screen.** The grid library's edit event carries no
-  sheet identity, so the address comes from the grid's active tab. A tab renamed, added or
-  deleted inside the grid no longer maps to a sheet in the file: the edit is refused with an
-  explanation rather than silently written to a guessed sheet. Tools and the CLI are unaffected.
-- **Undo restores the file but not the panel.** `/excel-undo` puts the workbook back, and
-  the grid goes on showing the pre-undo data until the file is read again. A command result
-  carries `kind`, `text` and `sourceEventSeq` and nothing else, so the panel has no channel
-  to ask for a fresh read — closing this needs a capability the host does not expose yet.
+  — are pinned by tests in `tests/formula.test.ts` rather than left to chance. A
+  boundary review found all pinned cases parse correctly today, so the scanner stays
+  lightweight instead of being replaced; the tests are what keep that claim honest.
+- Whole-column references (`Sales!$H:$H`) and ranges over 10,000 cells now resolve against the **cells that actually exist in the workbook** instead of producing no or only corner edges. Cells that are merely possible in Excel's grid are intentionally not invented; empty cells outside the used area stay invisible to `excel_trace`.
+- **The web panel edits the sheet you select in our tabs.** The grid library's edit event
+  carries no sheet identity, so the panel disables the library's bottom bar and renders its
+  own tab strip, handing the grid exactly one sheet at a time. The address is therefore
+  unambiguous; the library's browser-only rename/add/delete tabs can no longer misdirect an
+  edit. Tools and the CLI are unaffected.
+- **Undo restores the file and the panel for in-place edits.** The grid caches the value it
+  replaced before `/excel-set` and puts it back after `/excel-undo`, so the card no longer
+  shows the old edited value. This is a local display overlay, not a fresh read: a later
+  external change to the file still needs a new `excel_read` / `excel_preview` result.
 

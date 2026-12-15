@@ -5,6 +5,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildWorkbookInsight } from '../src/insight.ts'
+import { setLanguage } from '../src/i18n.ts'
 
 async function makeWorkbook(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'vera-insight-'))
@@ -38,6 +39,27 @@ test('buildWorkbookInsight reports missing, outlier, whitespace, and formula fin
   const suggestions = insight.suggestions.join('\n')
   assert.ok(suggestions.includes('fillMissing'))
   assert.ok(suggestions.includes('excel_autofix'))
+})
+
+test('one-click actions name real sheets and columns, and follow the language', async () => {
+  const path = await makeWorkbook()
+  const zh = await buildWorkbookInsight(path)
+  assert.ok(zh.actions.length >= 3)
+  assert.ok(zh.actions.every((action) => action.label !== '' && action.prompt !== ''))
+  const prompts = zh.actions.map((action) => action.prompt).join('\n')
+  assert.match(prompts, /把 订单 的 产品 空值填 0/)
+  assert.match(prompts, /把 订单 的 产品 去掉首尾空格/)
+  assert.match(prompts, /检查 订单 的公式有没有错/)
+
+  setLanguage('en')
+  try {
+    const en = await buildWorkbookInsight(path)
+    // Workbook identifiers stay verbatim; only the surrounding sentence is translated.
+    assert.ok(en.actions.every((action) => !/[\u4e00-\u9fa5]/.test(action.label.replace(/产品|订单|数量|金额|橘子/g, ''))))
+    assert.match(en.actions.map((action) => action.prompt).join('\n'), /Fill blanks in 产品 of 订单 with 0/i)
+  } finally {
+    setLanguage('zh')
+  }
 })
 
 test('buildWorkbookInsight reports a clean table without warnings', async () => {

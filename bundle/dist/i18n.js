@@ -93,6 +93,8 @@ const EN = {
     'findReplace 替换了 {count} 处': 'findReplace replaced {count} occurrence(s)',
     'autoFilter 按 {count} 条条件隐藏了 {hidden} 行': 'autoFilter hid {hidden} row(s) using {count} criterion/criteria',
     'addChart 在 {sheet} 添加了 {type} 图表': 'addChart added a {type} chart to {sheet}',
+    'deriveColumn 写入了 {count} 个公式': 'deriveColumn wrote {count} formulas',
+    'lookupApprox 回填了 {count} 个单元格': 'lookupApprox filled {count} cells',
     'pivot 在 {sheet} 创建了原生透视表': 'pivot created a native pivot table on {sheet}',
     'setCellProtection 更新了 {range} 的单元格保护': 'setCellProtection updated cell protection for {range}',
     'merge 按 {column} 合并了 {count} 段相同值': 'merge combined {count} runs of equal values in column {column}',
@@ -133,6 +135,22 @@ const EN = {
     '表里含公式：可运行 excel_autofix 体检并修复。': 'The workbook has formulas: excel_autofix can check and repair them.',
     '数据量较大：可用 excel_create_pivot / aggregateReport 做透视汇总，或 excel_create_chart 画图。': 'Large dataset: summarise it with excel_create_pivot / aggregateReport, or chart it with excel_create_chart.',
     '未发现明显数据问题；可继续做报表（report）、透视或图表。': 'No obvious data problems — you can move on to a report, a pivot table or a chart.',
+    // insight.ts — one-click prompts for the Web tool card
+    '补 {header} 空值': 'Fill {header} blanks',
+    '把 {sheet} 的 {header} 空值填 0': 'Fill blanks in {header} of {sheet} with 0',
+    '按 {header} 去重': 'Dedupe by {header}',
+    '把 {sheet} 按“{header}”去重': 'Dedupe {sheet} by "{header}"',
+    '清理 {header} 空格': 'Trim {header} spaces',
+    '把 {sheet} 的 {header} 去掉首尾空格': 'Trim spaces in {header} of {sheet}',
+    '标出 {header} 异常值': 'Highlight {header} outliers',
+    '用条件格式把 {sheet} 的 {header} 异常值标出来': 'Highlight outliers in {header} of {sheet} with conditional formatting',
+    '体检公式': 'Check formulas',
+    '画趋势图': 'Chart the trend',
+    '给表格画折线图看趋势': 'Draw a line chart to show the trend',
+    '对比头部项': 'Compare top items',
+    '用 crosstab 做二维对比，再把头部项标出来': 'Make a crosstab for a two-way comparison and highlight the top items',
+    '做经营报表': 'Build a report',
+    '用 report 给 {sheet} 做一份经营报表': 'Build a report for {sheet} with report',
     // menu.ts
     '未找到工作表。': 'No worksheet found.',
     // op/core.ts — requireSheet
@@ -359,6 +377,9 @@ const EN = {
     '{name}（{description}）': '{name} ({description})',
     '这是一个引用其他单元格/区域参与计算或比较的公式。': 'This formula references other cells or ranges in a calculation or comparison.',
     '这是一个常量或简单表达式。': 'This is a constant or a simple expression.',
+    // find.ts
+    '查找关键词不能为空': 'The search query cannot be empty',
+    '查找正则无效：{message}': 'Invalid search pattern: {message}',
 };
 let language = 'zh';
 /** Set the language for user-facing messages. Called once from the plugin config. */

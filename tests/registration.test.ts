@@ -163,7 +163,7 @@ test('apply writes the status file when the variable points somewhere', () => {
 
   const written = JSON.parse(readFileSync(target, 'utf8'))
   assert.equal(written.applied, true)
-  assert.equal(written.tools.length, 25, 'every tool is listed in the status file')
+  assert.equal(written.tools.length, 26, 'every tool is listed in the status file')
   assert.deepEqual(written.failures, [])
 })
 
@@ -175,7 +175,7 @@ test('apply still brings up every other tool when the host rejects one', () => {
     apply(host as never)
   })
 
-  assert.equal(registered.length, 24, 'the other tools must survive one rejection')
+  assert.equal(registered.length, 25, 'the other tools must survive one rejection')
   assert.ok(!registered.includes('excel_trace'))
   assert.ok(registered.includes('excel_find_errors'), 'tools after the rejected one still register')
   assert.ok(registered.includes('excel_operate'))

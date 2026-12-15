@@ -142,6 +142,66 @@ export function activeSheetName(grid: unknown, sheets: TableSheetShape[]): strin
   return sheets.length === 1 ? sheets[0]!.sheet : null
 }
 
+/**
+ * Present one sheet to the grid at a time.
+ *
+ * The library's bottom bar lets users rename, add and delete tabs in the browser
+ * only; its edit event has no sheet identity, so those tabs are ambiguous. We
+ * render our own tabs and hand the grid a single sheet, which makes the active
+ * sheet unambiguous even when the library exposes no internals.
+ */
+export function selectSheet(sheets: TableSheetShape[], index: number): TableSheetShape[] {
+  if (sheets.length === 0) return sheets
+  const safe = Math.max(0, Math.min(index, sheets.length - 1))
+  return [sheets[safe]!]
+}
+
+/** Display text of one sheet-qualified cell id, or null when it is empty/absent. */
+export function findCellText(sheets: TableSheetShape[], id: string): string | null {
+  const target = id.toUpperCase()
+  for (const sheet of sheets) {
+    for (const cell of sheet.cells) {
+      if (cell.id.toUpperCase() === target) return cellText(cell.value, cell.formula)
+    }
+  }
+  return null
+}
+
+/**
+ * Overlay local display values onto a read result.
+ *
+ * `/excel-undo` restores the file but the tool card still holds the old read
+ * result; the host command reply has no channel for a fresh read. Keeping the
+ * pre-edit text here lets the grid show the restored value immediately. An
+ * override of `null` clears the cell; one for an address not present in the
+ * original result adds an empty-then-filled cell.
+ */
+export function applyCellOverrides(
+  sheets: TableSheetShape[],
+  overrides: Record<string, string | null>,
+): TableSheetShape[] {
+  const pairs = Object.entries(overrides)
+  if (pairs.length === 0) return sheets
+  return sheets.map((sheet) => {
+    const additions: TableCellShape[] = []
+    const cells = sheet.cells.map((cell) => {
+      const pair = pairs.find(([id]) => id.toUpperCase() === cell.id.toUpperCase())
+      if (pair === undefined) return cell
+      return { id: cell.id, value: pair[1], formula: undefined }
+    })
+    for (const [id, value] of pairs) {
+      const parsed = parseCellId(id)
+      if (parsed === null) continue
+      const bang = id.lastIndexOf('!')
+      const sheetName = bang < 0 ? sheet.sheet : id.slice(0, bang)
+      if (sheetName.toUpperCase() !== sheet.sheet.toUpperCase()) continue
+      if (cells.some((cell) => cell.id.toUpperCase() === id.toUpperCase())) continue
+      additions.push({ id, value })
+    }
+    return { ...sheet, cells: [...cells, ...additions] }
+  })
+}
+
 /** x-data-spreadsheet payload: row/col keyed cells with display text, per sheet. */
 export function toGridData(sheets: TableSheetShape[]): GridSheetData[] {
   return sheets.map((sheet) => {

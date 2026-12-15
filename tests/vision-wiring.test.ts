@@ -9,8 +9,7 @@ import {
   type StoredImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
 import { LlmAdapter, LlmRuntime, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { mountTools } from './host-runtime.ts'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -65,8 +64,7 @@ test('visionTextFromContext uploads the image and streams a vision reply', async
   await writeFile(imagePath, Buffer.from('fake-png-bytes'))
 
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await mountTools(ctx)
   await ctx.plugin(LlmRuntime)
   new FakeAttachmentStore(ctx)
   const adapter = new RecordingLlmAdapter()
@@ -87,8 +85,7 @@ test('vision wiring feeds createVisionCritic end to end', async () => {
   await writeFile(imagePath, Buffer.from('fake-png-bytes'))
 
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await mountTools(ctx)
   await ctx.plugin(LlmRuntime)
   new FakeAttachmentStore(ctx)
   ctx.llm.registerAdapter(['fake-vision'], new RecordingLlmAdapter())

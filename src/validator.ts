@@ -40,7 +40,7 @@ export function validate(cells: Record<string, string>): ValidationResult {
 
   let dependencyGraph: DependencyGraph
   try {
-    dependencyGraph = buildDependencyGraph(formulaEntries)
+    dependencyGraph = buildDependencyGraph(formulaEntries, Object.keys(owned))
   } catch (error) {
     errors.push({ id: '*', message: error instanceof Error ? error.message : String(error) })
     dependencyGraph = { edges: [], successors: {}, predecessors: {}, cycles: [] }

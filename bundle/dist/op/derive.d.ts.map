@@ -1,0 +1,1 @@
+{"version":3,"file":"derive.d.ts","sourceRoot":"","sources":["../../../src/op/derive.ts"],"names":[],"mappings":"AAAA;;;;;;GAMG;AACH,OAAO,KAAK,OAAO,MAAM,SAAS,CAAA;AAElC,OAAO,KAAK,EAAE,cAAc,EAAE,MAAM,uBAAuB,CAAA;AAG3D,KAAK,eAAe,GAAG,OAAO,CAAC,cAAc,EAAE;IAAE,EAAE,EAAE,cAAc,CAAA;CAAE,CAAC,CAAA;AAqEtE,wBAAgB,YAAY,CAAC,QAAQ,EAAE,OAAO,CAAC,QAAQ,EAAE,SAAS,EAAE,eAAe,GAAG,MAAM,CAwB3F"}

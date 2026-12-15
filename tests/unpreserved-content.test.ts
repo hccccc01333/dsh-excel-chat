@@ -5,9 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountTools } from './host-runtime.ts'
 import * as plugin from '../src/index.ts'
 import { buildCorpusWorkbook } from '../src/corpus/helpers.ts'
 import { applyOperationsToWorkbook } from '../src/operations.ts'
@@ -143,10 +141,7 @@ test('every part the writer cannot carry is detected, and pivots are not', async
  */
 test('the gate holds through a real excel_operate call', async () => {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  // dsh 0.2.2 moved execution out of dsh-tools into an explicit executor plugin.
-  await ctx.plugin(NativeExecutor)
+  await mountTools(ctx)
   await ctx.plugin(plugin)
 
   const path = await withPart(await fixture('tool'), 'xl/vbaProject.bin', 'macro')

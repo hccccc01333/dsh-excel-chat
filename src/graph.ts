@@ -70,10 +70,56 @@ export function traceDependencies(
   return { reached, truncated }
 }
 
-export function buildDependencyGraph(formulas: Array<{ id: string; formula: string }>): DependencyGraph {
+/**
+ * Build the dependency graph. `usedCells` is optional but unlocks two Excel
+ * shapes that cannot be answered from formulas alone: whole-column references
+ * (`Sales!$H:$H`) and ranges larger than the enumeration cap. Only cells that
+ * actually exist in the workbook are linked, so a million-row column costs no
+ * more than the cells present.
+ */
+export function buildDependencyGraph(
+  formulas: Array<{ id: string; formula: string }>,
+  usedCells: string[] = [],
+): DependencyGraph {
   const successors = new Map<string, Set<string>>()
   const edgeKeys = new Set<string>()
   const known = new Set<string>()
+  const rowsByColumn = new Map<string, Set<number>>()
+  /** Canonical sheet prefix, e.g. `SHEET1!`, for a resolved reference. */
+  function sheetPrefix(sheet: string | undefined, baseSheet: string): string {
+    const id = canonicalCellId(sheet ?? baseSheet, 'A', 1)
+    return id.slice(0, id.lastIndexOf('!') + 1)
+  }
+  for (const id of usedCells) {
+    try {
+      const used = parseCellId(id)
+      const key = `${sheetPrefix(used.sheet, '')}${used.column}`
+      if (!rowsByColumn.has(key)) rowsByColumn.set(key, new Set())
+      rowsByColumn.get(key)!.add(used.row)
+    } catch {
+      // A used-cell id that cannot be parsed carries no dependency information.
+    }
+  }
+
+  function linkUsedCells(
+    from: string,
+    sheet: string | undefined,
+    baseSheet: string,
+    colMin: number,
+    colMax: number,
+    rowMin: number,
+    rowMax: number,
+  ): void {
+    const prefix = sheetPrefix(sheet, baseSheet)
+    for (let col = colMin; col <= colMax; col++) {
+      const key = `${prefix}${numberToColumn(col)}`
+      for (const row of rowsByColumn.get(key) ?? []) {
+        if (row >= rowMin && row <= rowMax) {
+          addEdge(from, canonicalCellId(sheet ?? baseSheet, numberToColumn(col), row))
+        }
+      }
+    }
+  }
 
   function addEdge(from: string, to: string): void {
     // Self-edges are deliberately kept. A formula that reads its own cell —
@@ -108,13 +154,16 @@ export function buildDependencyGraph(formulas: Array<{ id: string; formula: stri
         if (!point || point.row === null) continue
         addEdge(from, canonicalCellId(point.sheet ?? baseSheet, point.column, point.row))
       }
-      if (ref.end && ref.start.row !== null && ref.end.row !== null) {
-        const startCol = columnToNumber(ref.start.column)
-        const endCol = columnToNumber(ref.end.column)
-        const colMin = Math.min(startCol, endCol)
-        const colMax = Math.max(startCol, endCol)
-        const rowMin = Math.min(ref.start.row, ref.end.row)
-        const rowMax = Math.max(ref.start.row, ref.end.row)
+      const startCol = columnToNumber(ref.start.column)
+      const endCol = columnToNumber(ref.end?.column ?? ref.start.column)
+      const colMin = Math.min(startCol, endCol)
+      const colMax = Math.max(startCol, endCol)
+      const startRow = ref.start.row
+      const endRow = ref.end?.row ?? null
+
+      if (startRow !== null && endRow !== null) {
+        const rowMin = Math.min(startRow, endRow)
+        const rowMax = Math.max(startRow, endRow)
         const area = (colMax - colMin + 1) * (rowMax - rowMin + 1)
         if (area <= MAX_ENUMERATE_CELLS) {
           for (let col = colMin; col <= colMax; col++) {
@@ -122,7 +171,18 @@ export function buildDependencyGraph(formulas: Array<{ id: string; formula: stri
               addEdge(from, canonicalCellId(ref.start.sheet ?? baseSheet, numberToColumn(col), row))
             }
           }
+        } else {
+          // The rectangle is too large to enumerate blindly; link only the
+          // cells that actually exist in the workbook, plus the two corners
+          // added above so an empty range still shows a dependency.
+          linkUsedCells(from, ref.start.sheet, baseSheet, colMin, colMax, rowMin, rowMax)
         }
+      } else if (ref.end !== null || (startRow === null && ref.end === null)) {
+        // Whole-column (`A:A`, `Data!A:C`) and open-ended (`A1:A`) references:
+        // Excel spans up to a million rows, so resolve against known cells.
+        const rowMin = startRow ?? 1
+        const rowMax = endRow ?? Number.MAX_SAFE_INTEGER
+        linkUsedCells(from, ref.start.sheet, baseSheet, colMin, colMax, rowMin, rowMax)
       }
     }
   }

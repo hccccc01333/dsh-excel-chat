@@ -1,5 +1,5 @@
 import { columnToNumber, numberToColumn } from '../formula.js';
-import { absoluteColumnRef, findSheet, parseRange, parseTargetCell, qualifySheetName, requireSheet, resolveCell } from './core.js';
+import { absoluteColumnRef, findSheet, formulaString, parseRange, parseTargetCell, qualifySheetName, requireSheet, resolveCell } from './core.js';
 export function setHyperlink(workbook, options) {
     const cell = resolveCell(workbook, options.cell);
     const text = options.text;
@@ -13,7 +13,7 @@ export function setHyperlink(workbook, options) {
         // navigates correctly. The location's sheet name is quoted if needed.
         const loc = internalLinkLocation(options.location);
         const label = text ?? options.location.replace(/^#/, '');
-        cell.value = { formula: `HYPERLINK("${loc}","${label.replaceAll('"', '""')}")` };
+        cell.value = { formula: `HYPERLINK(${formulaString(loc)},${formulaString(label)})` };
         return;
     }
     throw new Error('setHyperlink requires url (external) or location (internal, e.g. "Sheet2!A1")');

@@ -224,7 +224,7 @@ export function registerFormulaTools(ctx) {
             const formulas = Object.entries(cells)
                 .map(([id, content]) => ({ id, formula: String(content).trim() }))
                 .filter((entry) => entry.formula.startsWith('='));
-            const graph = buildDependencyGraph(formulas);
+            const graph = buildDependencyGraph(formulas, Object.keys(cells));
             const cell = String(args.cell);
             // Graph ids are canonical (upper-cased sheet and column); map them back to
             // how the workbook actually spells them so results match what the user sees.

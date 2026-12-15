@@ -76,14 +76,25 @@ function withShowFormulas(sheetXml) {
  * open instead of an unfiltered range.
  */
 function withAutoFilterCriteria(sheetXml, specs) {
-    const children = specs.map((spec) => {
-        if (spec.values) {
-            const filters = spec.values.map((value) => `<filter val="${escapeXml(value)}"/>`).join('');
-            return `<filterColumn colId="${spec.colId}"><filters>${filters}</filters></filterColumn>`;
+    // CT_AutoFilter allows at most one <filterColumn> per colId. Several criteria
+    // on the same column have to be merged, or Excel repairs the file and drops
+    // all but one of them.
+    const byColumn = new Map();
+    for (const spec of specs) {
+        const list = byColumn.get(spec.colId) ?? [];
+        list.push(spec);
+        byColumn.set(spec.colId, list);
+    }
+    const children = [...byColumn.entries()].map(([colId, list]) => {
+        const values = list.flatMap((spec) => spec.values ?? []);
+        if (values.length > 0) {
+            const filters = values.map((value) => `<filter val="${escapeXml(value)}"/>`).join('');
+            return `<filterColumn colId="${colId}"><filters>${filters}</filters></filterColumn>`;
         }
-        const custom = spec.custom;
-        return `<filterColumn colId="${spec.colId}"><customFilters>`
-            + `<customFilter operator="${escapeXml(custom.operator)}" val="${escapeXml(custom.val)}"/>`
+        const custom = list.map((spec) => spec.custom).filter(Boolean).slice(0, 2);
+        const and = custom.length === 2 ? ' and="1"' : '';
+        return `<filterColumn colId="${colId}"><customFilters${and}>`
+            + custom.map((entry) => `<customFilter operator="${escapeXml(entry.operator)}" val="${escapeXml(entry.val)}"/>`).join('')
             + '</customFilters></filterColumn>';
     }).join('');
     return sheetXml.replace(/<autoFilter\b([^>]*?)\/>/g, (match, attrs) => `<autoFilter${attrs}>${children}</autoFilter>`);
@@ -131,16 +142,28 @@ export function annotateWorkbookXml(data, annotations, sheetFileOf) {
         const sheetFile = sheetFileOf.get(sheetName);
         if (!sheetFile)
             throw new Error(`sheet not found for comments: ${sheetName}`);
-        const commentsFile = `xl/comments${nextFreeIndex('xl/comments', '.xml')}.xml`;
-        files[commentsFile] = strToU8(commentsXml(comments));
-        contentTypes = addOverride(contentTypes, `/${commentsFile}`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml');
-        if (!/<Default Extension="vml"/.test(contentTypes)) {
-            contentTypes = contentTypes.replace(/(<Types[^>]*>)/, '$1<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>');
-        }
-        const vmlFile = `xl/drawings/vmlDrawing${nextFreeIndex('xl/drawings/vmlDrawing', '.vml')}.vml`;
+        const existing = findCommentsPart(files, sheetFile);
         const vmlXml = commentVml(comments);
-        files[vmlFile] = strToU8(vmlXml);
-        patchSheetForComments(files, sheetFile, commentsFile, vmlFile, vmlXml);
+        let commentsFile;
+        let vmlFile = '';
+        if (existing) {
+            // ExcelJS 4.4 already writes comments for `cell.note`, so a workbook that
+            // came with notes must be appended to, not given a second comments part
+            // and a second relationship (Excel then shows only one set, or repairs).
+            commentsFile = existing.file;
+            files[commentsFile] = strToU8(appendCommentsXml(strFromU8(files[commentsFile] ?? new Uint8Array(0)), commentsXml(comments)));
+        }
+        else {
+            commentsFile = `xl/comments${nextFreeIndex('xl/comments', '.xml')}.xml`;
+            files[commentsFile] = strToU8(commentsXml(comments));
+            contentTypes = addOverride(contentTypes, `/${commentsFile}`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml');
+            if (!/<Default Extension="vml"/.test(contentTypes)) {
+                contentTypes = contentTypes.replace(/(<Types[^>]*>)/, '$1<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>');
+            }
+            vmlFile = `xl/drawings/vmlDrawing${nextFreeIndex('xl/drawings/vmlDrawing', '.vml')}.vml`;
+            files[vmlFile] = strToU8(vmlXml);
+        }
+        patchSheetForComments(files, sheetFile, commentsFile, vmlFile, vmlXml, existing !== undefined);
     }
     for (const [sheetName, groups] of annotations.sparklines) {
         const sheetFile = sheetFileOf.get(sheetName);
@@ -261,12 +284,54 @@ function columnIndexOf(ref) {
     }
     return index - 1;
 }
+const COMMENTS_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments';
+const VML_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing';
+function sheetRelsPath(sheetFile) {
+    return `${sheetFile.replace('xl/worksheets/', 'xl/worksheets/_rels/')}.rels`;
+}
+/** The comments part a sheet already has, if any (ExcelJS writes one for cell.note). */
+function findCommentsPart(files, sheetFile) {
+    const rels = files[sheetRelsPath(sheetFile)] ? strFromU8(files[sheetRelsPath(sheetFile)]) : '';
+    for (const match of rels.matchAll(/<Relationship\b[^>]*?\/>/g)) {
+        if ((attributeOf(match[0], 'Type') ?? '') !== COMMENTS_REL_TYPE)
+            continue;
+        const id = attributeOf(match[0], 'Id');
+        const target = attributeOf(match[0], 'Target');
+        if (!id || !target)
+            continue;
+        return { id, file: resolvePartPath('xl/worksheets', target) };
+    }
+    return undefined;
+}
+/** Merge newly generated comments into an existing comments part. */
+function appendCommentsXml(existingXml, newXml) {
+    const authors = [...existingXml.matchAll(/<author>([\s\S]*?)<\/author>/g)].map((match) => match[1]);
+    const originalAuthorCount = authors.length;
+    const newAuthors = [...newXml.matchAll(/<author>([\s\S]*?)<\/author>/g)].map((match) => match[1]);
+    const authorIds = newAuthors.map((author) => {
+        const found = authors.indexOf(author);
+        if (found >= 0)
+            return found;
+        authors.push(author);
+        return authors.length - 1;
+    });
+    const existingRefs = new Set([...existingXml.matchAll(/<comment ref="([^"]+)"/g)].map((match) => match[1]));
+    const items = [...newXml.matchAll(/<comment ref="([^"]+)" authorId="(\d+)"([\s\S]*?)<\/comment>/g)].map((match) => {
+        if (existingRefs.has(match[1]))
+            throw new Error(`addComment cell ${match[1]} already has a comment`);
+        return `<comment ref="${match[1]}" authorId="${authorIds[Number(match[2])] ?? 0}"${match[3]}</comment>`;
+    }).join('');
+    if (!items)
+        return existingXml;
+    const addedAuthors = authors.slice(originalAuthorCount).map((author) => `<author>${author}</author>`).join('');
+    let patched = existingXml.replace('</authors>', `${addedAuthors}</authors>`);
+    patched = patched.replace('</commentList>', `${items}</commentList>`);
+    return patched;
+}
 /** Append the legacyDrawing plumbing a sheet needs before comments render. */
-function patchSheetForComments(files, sheetFile, commentsFile, vmlFile, vmlXml) {
+function patchSheetForComments(files, sheetFile, commentsFile, vmlFile, vmlXml, reuseComments) {
     const sheetPath = sheetFile;
-    const relsPath = `${sheetPath.replace('xl/worksheets/', 'xl/worksheets/_rels/')}.rels`;
-    const commentsRelType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments';
-    const vmlRelType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing';
+    const relsPath = sheetRelsPath(sheetFile);
     let rels = files[relsPath] ? strFromU8(files[relsPath]) : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
     let nextRid = 1;
     for (const match of rels.matchAll(/Id="rId(\d+)"/g))
@@ -274,9 +339,11 @@ function patchSheetForComments(files, sheetFile, commentsFile, vmlFile, vmlXml) 
     const commentsRid = `rId${nextRid}`;
     const existingVmlRel = [...rels.matchAll(/<Relationship\b[^>]*\/>/g)]
         .map((match) => match[0])
-        .find((rel) => vmlRelType === (attributeOf(rel, 'Type') ?? ''));
+        .find((rel) => VML_REL_TYPE === (attributeOf(rel, 'Type') ?? ''));
     let vmlRid = `rId${nextRid + 1}`;
-    let addedRels = `<Relationship Id="${commentsRid}" Type="${commentsRelType}" Target="../${commentsFile.replace('xl/', '')}"/>`;
+    let addedRels = reuseComments
+        ? ''
+        : `<Relationship Id="${commentsRid}" Type="${COMMENTS_REL_TYPE}" Target="../${commentsFile.replace('xl/', '')}"/>`;
     if (existingVmlRel) {
         vmlRid = attributeOf(existingVmlRel, 'Id') ?? vmlRid;
         const existingVmlFile = resolvePartPath('xl/worksheets', attributeOf(existingVmlRel, 'Target') ?? '');
@@ -287,7 +354,7 @@ function patchSheetForComments(files, sheetFile, commentsFile, vmlFile, vmlXml) 
         files[existingVmlFile] = strToU8(existingVml.replace('</xml>', `${shapes}</xml>`));
     }
     else {
-        addedRels += `<Relationship Id="${vmlRid}" Type="${vmlRelType}" Target="../${vmlFile.replace('xl/', '')}"/>`;
+        addedRels += `<Relationship Id="${vmlRid}" Type="${VML_REL_TYPE}" Target="../${vmlFile.replace('xl/', '')}"/>`;
     }
     rels = rels.replace('</Relationships>', `${addedRels}</Relationships>`);
     files[relsPath] = strToU8(rels);
@@ -433,36 +500,60 @@ function chartTitleXml(text) {
 }
 function chartXml(spec) {
     const title = spec.title ? chartTitleXml(spec.title) : '';
+    const scatter = spec.type === 'scatter';
     const categories = spec.categories.map((value, index) => `<c:pt idx="${index}"><c:v>${escapeXml(value)}</c:v></c:pt>`).join('');
+    const xValues = (spec.categoryValues ?? []).map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`).join('');
+    const xRef = scatter
+        ? `<c:xVal><c:numRef><c:f>${escapeXml(spec.categoryRef)}</c:f><c:numCache>`
+            + `<c:ptCount val="${spec.categories.length}"/>${xValues}</c:numCache></c:numRef></c:xVal>`
+        : `<c:cat><c:strRef><c:f>${escapeXml(spec.categoryRef)}</c:f><c:strCache>`
+            + `<c:ptCount val="${spec.categories.length}"/>${categories}</c:strCache></c:strRef></c:cat>`;
     const series = spec.series.map((item, index) => {
         const values = item.values.map((value, point) => `<c:pt idx="${point}"><c:v>${value}</c:v></c:pt>`).join('');
         return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>`
             + `<c:tx><c:v>${escapeXml(item.name)}</c:v></c:tx>`
-            + `<c:cat><c:strRef><c:f>${escapeXml(spec.categoryRef)}</c:f><c:strCache>`
-            + `<c:ptCount val="${spec.categories.length}"/>${categories}</c:strCache></c:strRef></c:cat>`
+            + xRef
             + `<c:val><c:numRef><c:f>${escapeXml(item.ref)}</c:f><c:numCache>`
             + `<c:formatCode>General</c:formatCode><c:ptCount val="${item.values.length}"/>${values}`
             + '</c:numCache></c:numRef></c:val></c:ser>';
     }).join('');
     const xTitle = spec.xAxisTitle ? chartTitleXml(spec.xAxisTitle) : '';
     const yTitle = spec.yAxisTitle ? chartTitleXml(spec.yAxisTitle) : '';
-    const axes = spec.type === 'pie' ? '' : `
+    const axes = spec.type === 'pie' || spec.type === 'doughnut' ? '' : scatter ? `
+    <c:valAx><c:axId val="111111"/><c:scaling><c:orientation val="minMax"/></c:scaling>
+      <c:delete val="0"/><c:axPos val="b"/>${xTitle}<c:numFmt formatCode="General" sourceLinked="1"/>
+      <c:crossAx val="222222"/></c:valAx>
+    <c:valAx><c:axId val="222222"/><c:scaling><c:orientation val="minMax"/></c:scaling>
+      <c:delete val="0"/><c:axPos val="l"/>${yTitle}<c:numFmt formatCode="General" sourceLinked="1"/>
+      <c:crossAx val="111111"/></c:valAx>`
+        : `
     <c:catAx><c:axId val="111111"/><c:scaling><c:orientation val="minMax"/></c:scaling>
       <c:delete val="0"/><c:axPos val="b"/>${xTitle}<c:crossAx val="222222"/></c:catAx>
     <c:valAx><c:axId val="222222"/><c:scaling><c:orientation val="minMax"/></c:scaling>
       <c:delete val="0"/><c:axPos val="l"/>${yTitle}<c:numFmt formatCode="General" sourceLinked="1"/>
       <c:crossAx val="111111"/></c:valAx>`;
+    const grouping = spec.grouping ?? (spec.type === 'line' || spec.type === 'area' ? 'standard' : 'clustered');
     let plot;
-    if (spec.type === 'pie') {
-        plot = `<c:pieChart>${series}<c:firstSliceAng val="0"/></c:pieChart>`;
+    if (spec.type === 'pie' || spec.type === 'doughnut') {
+        plot = `<c:${spec.type}Chart>${series}<c:firstSliceAng val="0"/>`
+            + (spec.type === 'doughnut' ? '<c:holeSize val="50"/>' : '')
+            + `</c:${spec.type}Chart>`;
+    }
+    else if (scatter) {
+        plot = `<c:scatterChart><c:scatterStyle val="lineMarker"/>${series}`
+            + '<c:axId val="111111"/><c:axId val="222222"/></c:scatterChart>';
     }
     else if (spec.type === 'line') {
-        plot = `<c:lineChart><c:grouping val="standard"/>${series}<c:marker val="1"/>`
+        plot = `<c:lineChart><c:grouping val="${grouping}"/>${series}<c:marker val="1"/>`
             + '<c:axId val="111111"/><c:axId val="222222"/></c:lineChart>';
+    }
+    else if (spec.type === 'area') {
+        plot = `<c:areaChart><c:grouping val="${grouping}"/>${series}`
+            + '<c:axId val="111111"/><c:axId val="222222"/></c:areaChart>';
     }
     else {
         plot = `<c:barChart><c:barDir val="${spec.type === 'bar' ? 'bar' : 'col'}"/>`
-            + `<c:grouping val="clustered"/>${series}<c:gapWidth val="150"/>`
+            + `<c:grouping val="${grouping}"/>${series}<c:gapWidth val="150"/>`
             + '<c:axId val="111111"/><c:axId val="222222"/></c:barChart>';
     }
     const legend = spec.legend ?? (spec.series.length > 1)

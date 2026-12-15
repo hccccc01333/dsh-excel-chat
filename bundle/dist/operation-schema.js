@@ -683,7 +683,16 @@ export const excelOperationSchema = {
         opSchema('addChart', {
             categories: text('Category labels range, e.g. "Sheet1!A2:A6".', true),
             values: text('Numeric values range, same length as categories, e.g. "Sheet1!B2:B6".', true),
-            type: { type: 'string', enum: ['column', 'bar', 'line', 'pie'], description: 'Chart type (default column).' },
+            type: {
+                type: 'string',
+                enum: ['column', 'bar', 'line', 'pie', 'area', 'scatter', 'doughnut'],
+                description: 'Chart type (default column). Scatter treats categories as numeric X values.',
+            },
+            grouping: {
+                type: 'string',
+                enum: ['clustered', 'stacked', 'percentStacked', 'standard'],
+                description: 'Series grouping for column/bar/line/area (default clustered, or standard for line).',
+            },
             title: text('Optional chart title.'),
             series: {
                 type: 'array',
@@ -703,6 +712,44 @@ export const excelOperationSchema = {
             anchor: text('Top-left cell where the chart is placed, e.g. "Sheet1!D2".'),
             width: num('Chart width in pixels (default 480).'),
             height: num('Chart height in pixels (default 300).'),
+        }),
+        opSchema('deriveColumn', {
+            range: rangeSchema,
+            column: text('Target column letter, e.g. "F".', true),
+            kind: {
+                type: 'string',
+                required: true,
+                description: 'Derivation: year/month/yearMonth/quarter/week/weekday/dateDiff/workdays/monthEnd/age/concat/bucket.',
+                enum: ['year', 'month', 'yearMonth', 'quarter', 'week', 'weekday',
+                    'dateDiff', 'workdays', 'monthEnd', 'age', 'concat', 'bucket'],
+            },
+            sourceColumn: text('Input column letter; for dateDiff/age/workdays/monthEnd this is the start date.'),
+            sourceColumns: { type: 'array', items: { type: 'string' }, description: 'Columns to join for concat.' },
+            separator: text('Separator for concat (default empty string).'),
+            endValue: text('End date for dateDiff/workdays/age: "TODAY()", a cell reference or an expression.'),
+            unit: { type: 'string', enum: ['day', 'month', 'year'], description: 'Unit for dateDiff/age (default day).' },
+            buckets: { type: 'array', items: { type: 'string' }, description: 'Ascending bucket boundaries.' },
+            labels: { type: 'array', items: { type: 'string' }, description: 'Labels for each bucket (one more than buckets).' },
+            header: text('Header text for the new column.'),
+            numberFormat: text('Number format for the result column.'),
+            overwrite: bool('Overwrite non-empty target cells (default false).'),
+        }),
+        opSchema('lookupApprox', {
+            source: rangeSchema,
+            keyColumn: text('Main-table column to compare, e.g. "C".', true),
+            table: rangeSchema,
+            lowerBoundColumn: text('Rule-table lower-bound column (default the first column of table).'),
+            valueColumns: stringList('Rule-table columns to copy back, e.g. ["B","C"].'),
+            outputColumns: stringList('Main-table target columns, same order and length as valueColumns.'),
+            matchMode: {
+                type: 'string', enum: ['range', 'nearest'],
+                description: 'range = VLOOKUP-style interval match (default); nearest = closest lower bound.',
+            },
+            missValue: { oneOf: [{ type: 'string' }, { type: 'number' }], description: 'Value for keys below the lowest bound.' },
+            writeMode: {
+                type: 'string', enum: ['formula', 'value'],
+                description: 'formula = live VLOOKUP formulas (default); value = precomputed static values.',
+            },
         }),
         opSchema('insertImage', {
             cell: text('Anchor cell for the image top-left corner, e.g. "Sheet1!B2".', true),

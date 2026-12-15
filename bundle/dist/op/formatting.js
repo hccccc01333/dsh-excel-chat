@@ -1,5 +1,5 @@
 import { numberToColumn } from '../formula.js';
-import { parseRange } from './core.js';
+import { formulaString, parseRange } from './core.js';
 export function applyDataValidation(workbook, options) {
     const parsed = parseRange(workbook, options.range);
     if (options.remove) {
@@ -27,7 +27,7 @@ export function applyDataValidation(workbook, options) {
     if (options.type === 'list') {
         if (!options.formula1)
             throw new Error('list data validation requires formula1 (comma-separated items or a range)');
-        validation.formulae = [looksLikeRange(options.formula1) ? options.formula1 : `"${options.formula1}"`];
+        validation.formulae = [looksLikeRange(options.formula1) ? options.formula1 : formulaString(options.formula1)];
     }
     else if (options.formula1 !== undefined) {
         validation.formulae = [options.formula1];
@@ -77,7 +77,7 @@ export function applyConditionalFormatting(workbook, range, rules) {
                 type: 'containsText',
                 operator: 'containsText',
                 text: rule.text,
-                formulae: [`NOT(ISERROR(SEARCH("${rule.text}",${anchor})))`],
+                formulae: [`NOT(ISERROR(SEARCH(${formulaString(rule.text)},${anchor})))`],
                 style,
             };
         }
@@ -86,7 +86,7 @@ export function applyConditionalFormatting(workbook, range, rules) {
                 throw new Error('notContainsText conditional formatting requires text');
             return {
                 type: 'expression',
-                formulae: [`ISERROR(SEARCH("${rule.text}",${anchor}))`],
+                formulae: [`ISERROR(SEARCH(${formulaString(rule.text)},${anchor}))`],
                 style,
             };
         }
@@ -242,11 +242,21 @@ export function addTable(workbook, options) {
     const headerRow = options.headerRow ?? true;
     const header = headerRow ? parsed.startRow : null;
     const dataStart = headerRow ? parsed.startRow + 1 : parsed.startRow;
+    if (!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(options.name) || /^[A-Za-z]{1,3}\d+$/.test(options.name)) {
+        throw new Error(`addTable invalid table name ${options.name}`);
+    }
+    const nameTaken = (sheet) => sheet.getTable(options.name) !== undefined;
+    if (workbook.worksheets.some(nameTaken)) {
+        throw new Error(`addTable table name ${options.name} already exists in this workbook`);
+    }
     const columns = [];
     for (let col = parsed.startCol; col <= parsed.endCol; col++) {
         const letter = numberToColumn(col);
         const nameCell = header ? parsed.sheet.getCell(`${letter}${header}`).value : null;
         columns.push({ name: nameCell === null || nameCell === undefined ? `Column${letter}` : String(nameCell) });
+    }
+    if (new Set(columns.map((column) => column.name)).size !== columns.length) {
+        throw new Error('addTable requires unique column header names');
     }
     const rows = [];
     for (let row = dataStart; row <= parsed.endRow; row++) {

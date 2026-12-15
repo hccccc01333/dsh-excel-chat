@@ -1,7 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountTools } from './host-runtime.ts'
 import ExcelJS from 'exceljs'
 import { fileURLToPath } from 'node:url'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -20,9 +18,7 @@ await mkdir(fileURLToPath(new URL('../fixtures', import.meta.url)), { recursive:
 await writeFile(path, await workbook.xlsx.writeBuffer())
 
 const ctx = new Context()
-await ctx.plugin(SystemPrompt)
-await ctx.plugin(ToolRuntime)
-await ctx.plugin(NativeExecutor)
+await mountTools(ctx)
 await ctx.plugin(plugin)
 
 const result = await executeOne(ctx, 'vera-workbook-1', 'excel_validate_formulas', { path })

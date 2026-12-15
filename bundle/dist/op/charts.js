@@ -56,6 +56,15 @@ export function buildChartSpec(workbook, operation) {
     }
     const categoryCells = linearCells(categories);
     const labels = categoryCells.map((cell) => plainContent(cellContentOf(cell)));
+    const categoryValues = operation.type === 'scatter'
+        ? labels.map((label, index) => {
+            const numeric = parseNumericText(label);
+            if (numeric === null || !Number.isFinite(numeric)) {
+                throw new Error(`addChart scatter category ${categoryCells[index].address} is not numeric`);
+            }
+            return numeric;
+        })
+        : undefined;
     const series = [readSeries(primary, undefined, '系列 1')];
     let rightmost = bounds(primary).right;
     for (const [index, extra] of (operation.series ?? []).entries()) {
@@ -87,9 +96,11 @@ export function buildChartSpec(workbook, operation) {
     }
     return {
         type: operation.type ?? 'column',
+        grouping: operation.grouping,
         title: operation.title,
         categoryRef: absoluteRef(categories),
         categories: labels,
+        categoryValues,
         series,
         legend: operation.legend,
         xAxisTitle: operation.xAxisTitle,

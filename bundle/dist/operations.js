@@ -20,6 +20,8 @@ import { exportCsv, importCsv } from './op/csv.js';
 import { insertImageIntoSheet } from './op/images.js';
 import { buildChartSpec } from './op/charts.js';
 import { buildPivot } from './op/pivot-table.js';
+import { deriveColumn } from './op/derive.js';
+import { lookupApprox } from './op/lookup.js';
 import { applyFill, applyMerge, clearRange, copyRange, duplicateSheet, fillSeries, findReplace, mergeEqualRuns, renameSheetReferences, transposeRange } from './op/editing.js';
 import { applyPageSetup, displayTextOf, displayWidth } from './op/layout.js';
 import { joinSheets } from './op/joins.js';
@@ -721,6 +723,16 @@ export async function applyOperationsToWorkbook(inputPath, operations, outputPat
                 const spec = buildPivot(workbook, operation, cacheId, partSuffix);
                 annotations.pivots.push(spec);
                 warnings.push({ op: index, message: t('pivot 在 {sheet} 创建了原生透视表', { sheet: spec.outputSheet }) });
+                break;
+            }
+            case 'deriveColumn': {
+                const count = deriveColumn(workbook, operation);
+                warnings.push({ op: index, message: t('deriveColumn 写入了 {count} 个公式', { count }) });
+                break;
+            }
+            case 'lookupApprox': {
+                const count = lookupApprox(workbook, operation);
+                warnings.push({ op: index, message: t('lookupApprox 回填了 {count} 个单元格', { count }) });
                 break;
             }
             case 'addChart': {

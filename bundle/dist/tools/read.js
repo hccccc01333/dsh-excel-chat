@@ -3,6 +3,7 @@ import { readWorkbookDetail } from '../read.js';
 import { profileWorkbook } from '../profile.js';
 import { buildWorkbookSemanticProfile } from '../semantic.js';
 import { buildWorkbookPreview } from '../preview.js';
+import { findInWorkbook } from '../find.js';
 export function registerReadTools(ctx) {
     ctx.effect(() => ctx.tools.register(defineTool({
         name: 'excel_read',
@@ -125,4 +126,63 @@ export function registerReadTools(ctx) {
             });
         },
     })), 'tool:excel_preview');
+    ctx.effect(() => ctx.tools.register(defineTool({
+        name: 'excel_find',
+        description: 'Find text or formulas across every sheet of an .xlsx file (or one named sheet). Supports literal, whole-cell and regex matching, optional case sensitivity, and returns sheet-qualified cell ids ready for excel_read / excel_operate. Use this instead of reading whole sheets when the user asks where a value, name or error appears.',
+        parameters: {
+            path: {
+                type: 'string',
+                required: true,
+                description: 'Absolute path to an .xlsx file.',
+            },
+            query: {
+                type: 'string',
+                required: true,
+                description: 'Text to find, or a regular expression when mode="regex".',
+            },
+            sheet: {
+                type: 'string',
+                description: 'Restrict the search to one sheet (default all sheets).',
+            },
+            mode: {
+                type: 'string',
+                enum: ['contains', 'whole', 'regex'],
+                description: 'Matching mode: substring (default), whole cell, or regular expression.',
+            },
+            caseSensitive: {
+                type: 'boolean',
+                description: 'Case-sensitive matching (default false).',
+            },
+            inValues: {
+                type: 'boolean',
+                description: 'Search cached cell values (default true).',
+            },
+            inFormulas: {
+                type: 'boolean',
+                description: 'Search formula text (default true).',
+            },
+            maxResults: {
+                type: 'number',
+                description: 'Cap returned matches (default 100); the result reports totalMatches and truncation.',
+            },
+        },
+        output: {
+            schema: { type: 'object', additionalProperties: true },
+            render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+        },
+        async execute(args) {
+            const result = await findInWorkbook(String(args.path), {
+                query: String(args.query ?? ''),
+                sheet: typeof args.sheet === 'string' ? args.sheet : undefined,
+                mode: ['contains', 'whole', 'regex'].includes(String(args.mode))
+                    ? args.mode
+                    : undefined,
+                caseSensitive: typeof args.caseSensitive === 'boolean' ? args.caseSensitive : undefined,
+                inValues: typeof args.inValues === 'boolean' ? args.inValues : undefined,
+                inFormulas: typeof args.inFormulas === 'boolean' ? args.inFormulas : undefined,
+                maxResults: typeof args.maxResults === 'number' ? args.maxResults : undefined,
+            });
+            return JSON.parse(JSON.stringify(result));
+        },
+    })), 'tool:excel_find');
 }

@@ -26,8 +26,15 @@ export declare function traceDependencies(graph: DependencyGraph, cell: string, 
     reached: TraceStep[];
     truncated: boolean;
 };
+/**
+ * Build the dependency graph. `usedCells` is optional but unlocks two Excel
+ * shapes that cannot be answered from formulas alone: whole-column references
+ * (`Sales!$H:$H`) and ranges larger than the enumeration cap. Only cells that
+ * actually exist in the workbook are linked, so a million-row column costs no
+ * more than the cells present.
+ */
 export declare function buildDependencyGraph(formulas: Array<{
     id: string;
     formula: string;
-}>): DependencyGraph;
+}>, usedCells?: string[]): DependencyGraph;
 //# sourceMappingURL=graph.d.ts.map

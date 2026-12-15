@@ -283,11 +283,12 @@ export function duplicateSheet(workbook: ExcelJS.Workbook, name: string, newName
 export function renameSheetReferences(workbook: ExcelJS.Workbook, oldName: string, newName: string): void {
   const oldQuoted = `'${oldName.replace(/'/g, "''")}'!`
   const newQuoted = `'${newName.replace(/'/g, "''")}'!`
-  const newBare = `${newName}!`
+  const newBare = `${qualifySheetName(newName)}!`
   // Bare references need token boundaries so renaming "A" does not corrupt
   // "AA!" (oldBare is a substring of "AA!"). Match only when the name is not
-  // preceded by an identifier char / quote / $ and is followed by a cell ref.
-  const bareRef = new RegExp(`(?<![A-Za-z0-9_$'])${escapeRegExp(oldName)}!(?=[A-Za-z$])`, 'g')
+  // preceded by an identifier char (including CJK) / quote / $ and is followed
+  // by a cell ref.
+  const bareRef = new RegExp(`(?<![\\p{L}\\p{N}_$'])${escapeRegExp(oldName)}!(?=[A-Za-z$])`, 'gu')
   workbook.eachSheet((sheet) => {
     sheet.eachRow({ includeEmpty: false }, (row) => {
       row.eachCell({ includeEmpty: false }, (cell) => {

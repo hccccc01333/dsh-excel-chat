@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createLlmPlanner } from '../src/llm-planner.ts'
+import { createLlmPlanner, REPLAN_HINTS } from '../src/llm-planner.ts'
 import { excelOperationSchema } from '../src/operation-schema.ts'
 
 test('planner catalog covers every excel_operate operation', async () => {
@@ -102,6 +102,33 @@ test('planner prompt includes new ops, few-shot examples, and analysis rules', a
   assert.match(captured, /metric 是对象/)
   assert.match(captured, /assertions/)
   assert.match(captured, /机器断言/)
+  assert.match(captured, /重规划速查/)
+  for (const hint of ['autoFilter', 'fill：source', 'renameSheet', 'setWorkbookProperties', 'joinSheets', 'splitColumn']) {
+    assert.ok(captured.includes(hint), `replan hint missing: ${hint}`)
+  }
+})
+
+test('replan hints name real operations and the fields the schema requires', () => {
+  const text = REPLAN_HINTS.join('\n')
+  const expected: Record<string, string[]> = {
+    autoFilter: ['range', 'criteria'],
+    fill: ['source', 'target'],
+    renameSheet: ['oldName', 'newName'],
+    setWorkbookProperties: ['creator'],
+    joinSheets: ['source', 'sourceKey', 'lookup', 'lookupKey', 'valueColumns', 'outputColumns'],
+    splitColumn: ['sheet', 'column', 'startRow', 'delimiter'],
+    sortRange: ['range', 'keys'],
+  }
+  for (const [op, fields] of Object.entries(expected)) {
+    const branch = excelOperationSchema.oneOf.find(
+      (candidate) => (candidate as { properties: { op: { enum: string[] } } }).properties.op.enum[0] === op,
+    )
+    assert.ok(branch, `${op} is not a real operation`)
+    assert.ok(text.includes(op), `replan hint does not mention ${op}`)
+    for (const field of fields) {
+      assert.ok(text.includes(field), `${op} hint omits the required field ${field}`)
+    }
+  }
 })
 
 test('planner normalizes crosstab flat metric and single-string arrays', async () => {

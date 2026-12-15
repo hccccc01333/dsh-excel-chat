@@ -1,9 +1,11 @@
 # 评测（ExcelBench lite）
 
 从 v0.34.0 起，评测从“11 个合成公式修复 case”升级为**文件级真实任务语料**：
-144 个职场场景（编辑 77 / 分析 27 / 公式 22 / 多步工作流 18），每个任务包含
+146 个职场场景（编辑 79 / 分析 27 / 公式 22 / 多步工作流 18），每个任务包含
 真实中文数据（订单、价目表、区域汇总、销售/市场双表等）、期望操作序列与
-单元格/样式断言。
+单元格/样式断言。只读工具 `excel_find` 不改变工作簿，无法用单元格断言衡量，
+由 `tests/find.test.ts` 覆盖跨表、大小写、整格/正则、截断与公式搜索，不进文件级语料；
+整列依赖图的修复同样只影响 `excel_trace` 的读路径，由 `tests/graph.test.ts` 覆盖。
 
 ## 指标
 
@@ -15,7 +17,7 @@
 ## 运行
 
 ```sh
-npm run bench:corpus    # 语料回归守护（144/144，不调用模型，秒级）
+npm run bench:corpus    # 语料回归守护（146/146，不调用模型，秒级）
 npm run bench           # 真实 LLM 规划基准（需要 API key，输出 JSON）
 npm run bench:report    # 把 bench-results/*.json 汇成公开结果表
 ```
@@ -51,7 +53,7 @@ DEEPSEEK_API_KEY=ollama DEEPSEEK_BASE_URL=http://localhost:11434/v1 \
 ## 真实 LLM 规划基准（基线）
 
 用 goal 模式（DeepSeek `deepseek-chat`，LLM 规划 + LLM 验证，maxRounds=2）跑
-144 任务语料，最终以任务断言 + 公式完整性打分：
+146 任务语料，最终以任务断言 + 公式完整性打分：
 
 | 指标 | 数值 |
 |---|---|
@@ -79,6 +81,15 @@ DEEPSEEK_API_KEY=ollama DEEPSEEK_BASE_URL=http://localhost:11434/v1 \
 
 复现：`node --test tests/invoke-llm-benchmark.ts`（每次消耗供应商 API，
 用法见上文「运行」）。
+
+### 当前语料实测（2026-11-27）
+
+`hy4-flash-free`（OpenCode Go 端点，3 轮，146 任务）：成功率 **87.0%**、平均
+准确率 90.7%、完整性率 95.2%。失败归因：Argument 7 / Planning 6 / Replan 4 /
+Semantic 1 / Execution 1。这是当前语料的第一条完整跑分；它与旧表里不同模型、
+不同题面的数字**不可直接比较**，尤其不能把 Replan 9→4 单独归因于重规划提示
+改动。原始输出在 `bench-results/2026-11-27-hy4-flash-free.json`，逐任务检查点在
+`bench-results/hy4-flash-free-replan-hints.jsonl`。
 
 ## 失败分类（v0.35 Failure Taxonomy）
 
