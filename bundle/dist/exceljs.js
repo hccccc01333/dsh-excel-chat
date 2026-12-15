@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { dirname, sep } from 'node:path';
 import * as exceljsImport from 'exceljs';
 function hasWorkbook(value) {
     return (typeof value === 'object' || typeof value === 'function') && value !== null
@@ -7,11 +8,7 @@ function hasWorkbook(value) {
 /**
  * Pick the real exports object out of whatever shape an ESM loader hands a
  * CommonJS package: the exports themselves, a module namespace, or a default
- * wrapping either of those. DSH 0.3 loads profile plugins through its own
- * resolution layer, and there `import ExcelJS from 'exceljs'` arrived as an
- * object whose `Workbook` was undefined even though the installed package was
- * fine; requiring the CommonJS entry (and unwrapping it if needed) avoids
- * depending on that interop. Whichever candidate carries `Workbook` first wins.
+ * wrapping either of those. Whichever candidate carries `Workbook` first wins.
  */
 export function unwrapExcelJS(value) {
     let current = value;
@@ -32,12 +29,31 @@ let resolved;
 function exceljs() {
     if (resolved !== undefined)
         return resolved;
+    const require = createRequire(import.meta.url);
     const candidates = [];
     try {
-        candidates.push(createRequire(import.meta.url)('exceljs'));
+        candidates.push(require('exceljs'));
     }
     catch {
-        // Fall through to the ESM namespace.
+        // Fall through to the cache reset and ESM namespace below.
+    }
+    if (candidates.every((candidate) => unwrapExcelJS(candidate) === undefined)) {
+        // A hot plugin reload in DSH 0.3 can leave ExcelJS's cached CommonJS
+        // entries exporting the empty placeholder object, even though requiring the
+        // package again afterwards works. Evict only ExcelJS's own cache entries
+        // and retry before falling back to the ESM namespace.
+        try {
+            const entry = require.resolve('exceljs');
+            const packageDir = dirname(entry);
+            for (const key of Object.keys(require.cache)) {
+                if (key === entry || key.startsWith(packageDir + sep))
+                    delete require.cache[key];
+            }
+            candidates.push(require('exceljs'));
+        }
+        catch {
+            // Report the shape failure below.
+        }
     }
     candidates.push(exceljsImport);
     for (const candidate of candidates) {
