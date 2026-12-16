@@ -1,21 +1,23 @@
-# dsh-excel-chat — 和 Excel 对话，把活干完
+<p align="center"><img src=".github/readme/hero.svg" alt="dsh-excel-chat: Edit. Check. Show the diff." width="100%"></p>
 
-**简体中文 | [English](README.en.md)**
+# dsh-excel-chat · Excel 操作与公式核验
+
+在 DeepSeek Harness 里用自然语言改 Excel。改完会检查公式有没有受损，还能看单元格差异和审计记录，不用等到打开工作簿才发现问题。
+
+**[先跑一次示例（不需要装 dsh）](#readme-try-demo)** · [安装插件](#readme-install-plugin) · [English](README.en.md)
+
+<img src="assets/before-after.png" alt="示例工作簿的公式异常检出与修复前后对照" width="820">
+
+上图展示的是示例工作簿，不是现场客户数据。示例需要 Node ≥ 24.9；图表、原生透视表和 PDF 导出另需 Windows 和本机 Excel。
 
 [![npm version](https://img.shields.io/npm/v/dsh-excel-chat)](https://www.npmjs.com/package/dsh-excel-chat)
 [![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat)](https://github.com/hccccc01333/dsh-excel-chat/releases)
 [![license](https://img.shields.io/github/license/hccccc01333/dsh-excel-chat)](LICENSE)
 [![dsh.so 风险评级与安装验证](https://www.dsh.so/badge/dsh-excel-chat.svg)](https://www.dsh.so/artifact/dsh-excel-chat/)
 
-<sub>第三方（[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/)）对发布版本做静态安全扫描与
-安装运行验证：当前 **风险 low**、0 条严重/高危/中危发现、未检测到外部凭据。</sub>
+---
 
-![dsh-excel-chat banner](assets/banner.png)
-
-在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里用自然语言
-操作 Excel：说一句“给 D 列加毛利公式、表头加粗、冻结首行、加筛选”，agent 会自动
-调用 `excel_operate` 完成；每次编辑后自动体检公式有没有被弄坏，也可以让它
-“检查这个表哪里算错了”并自动修复。所有工作都在对话里完成，不需要记 Excel 操作。
+<sub>[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/) 提供针对发布版本的静态扫描与安装验证。</sub>
 
 ## 为什么用它
 
@@ -64,7 +66,7 @@
 下面这张是**为什么敢让它动手**：同一列公式，一行被静默弄坏，它指出来并修好——
 图中的异常位置、修复前后公式、健康分都是引擎真实输出。
 
-![公式静默损坏的检出与修复](assets/before-after.png)
+[打开首屏的公式修复对照原图](assets/before-after.png)
 
 四张预览按工具实际返回的 JSON 结构渲染，展示新版在消息流工具行内的卡片效果：
 能力菜单、问题清单、可编辑表格、修复前后差异；颜色跟随 DeepSeek Harness 的亮/暗主题。
@@ -91,6 +93,8 @@ flowchart LR
 
 ## 5 分钟上手
 
+<a id="readme-try-demo"></a>
+
 ### 第一步：先看它做什么（不用装 dsh）
 
 ```sh
@@ -113,6 +117,8 @@ npm install && npm run demo
 注意第 ② 步：那处错误**表里本来就有** —— 你只让它汇总，它顺手查了出来。
 `examples/sales-ledger.xlsx` 就是仓库里那一份，**没有任何真实业务数据**——
 10 条编造的订单、3 个编造的区域。演示跑在临时副本上，仓库里的文件不会被改动。
+
+<a id="readme-install-plugin"></a>
 
 ### 第二步：接上对话
 
@@ -272,3 +278,4 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
   shows the old edited value. This is a local display overlay, not a fresh read: a later
   external change to the file still needs a new `excel_read` / `excel_preview` result.
 
+<sub>[Project icon · SVG](.github/readme/icon.svg)</sub>
