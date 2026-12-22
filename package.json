@@ -18,6 +18,7 @@
     "bench:corpus": "node --test tests/file-benchmark.test.ts",
     "bench:report": "node scripts/bench-report.mjs",
     "example": "node scripts/make-example.mjs",
+    "example:cpa": "node scripts/make-cpa-example.mjs",
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {

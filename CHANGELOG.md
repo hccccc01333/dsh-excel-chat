@@ -4,6 +4,11 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+- **新增交叉核对示例 `examples/cpa-comparison.xlsx`。** 两行编造的广告数据，
+  `AVERAGE(D2:D3)` 和 `SUM(B2:B3)/SUM(C2:C3)` 在初始数据上同为 15；
+  把转化数改掉一个之后，两个口径才会分开。用来演示「公式结构正确，不等于
+  回答了业务问题」。附带生成器 `npm run example:cpa` 与测试。
+
 ## v0.47.0 — 2026-12-15
 
 <!-- Write user-visible changes here before the next release. -->

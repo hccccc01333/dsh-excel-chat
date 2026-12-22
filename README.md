@@ -164,6 +164,18 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
 - “检查 sales.xlsx 的 D 列公式有没有错，不对的修掉”
 - “按区域生成透视表，金额合计，再生成柱状图”
 
+**另一个示例：公式对了，口径呢**。`examples/cpa-comparison.xlsx` 只有两行编造的
+广告数据，D 列是每次转化成本 `=B2/C2`、`=B3/C3`。下方横排两个汇总公式
+`=AVERAGE(D2:D3)` 和 `=SUM(B2:B3)/SUM(C2:C3)`，初始都得到 15，但只有第二个
+回答了「整个账户平均获得一次转化花了多少钱」：
+
+1. 把 `C3` 从 40 改成 10：简单平均变成 30，账户整体是 1200 ÷ 50 = 24；
+2. 再把 `C3` 改成 0：`D3` 可写成 `=IF(C3=0,"",B3/C3)` 留空，但 `B3` 的 400
+   仍计入账户总花费，账户整体是 1200 ÷ 40 = 30。
+
+公式体检只核对引用结构是否一致，判断不了该用哪种口径；这个例子演示的是
+改一个输入、亲手验证业务含义。重新生成：`npm run example:cpa`。
+
 **平台说明**：公式校验/修复、读写单元格、样式、汇总、合并、邮件合并等功能跨平台；
 图表创建/改参、原生透视表、图表 PNG 导出、PDF 导出需要 Windows + 本机安装 Excel。
 
@@ -277,5 +289,4 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
   replaced before `/excel-set` and puts it back after `/excel-undo`, so the card no longer
   shows the old edited value. This is a local display overlay, not a fresh read: a later
   external change to the file still needs a new `excel_read` / `excel_preview` result.
-
 <sub>[Project icon · SVG](.github/readme/icon.svg)</sub>

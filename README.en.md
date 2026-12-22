@@ -181,6 +181,19 @@ Or say something else, or bring your own file:
 - "Check the formulas in column D of sales.xlsx and fix the wrong ones"
 - "Build a pivot table by region summing the amount, then a bar chart"
 
+**Another example: right formulas, wrong question**. `examples/cpa-comparison.xlsx`
+holds two invented ad rows; column D is cost per conversion (`=B2/C2`, `=B3/C3`).
+Below the table sit two summary formulas, `=AVERAGE(D2:D3)` and
+`=SUM(B2:B3)/SUM(C2:C3)`, side by side. Both return 15 on the starting data,
+yet only the second answers "what did one conversion cost the whole account?":
+
+1. Change `C3` from 40 to 10: the simple average becomes 30, the account figure is 1200 ÷ 50 = 24;
+2. Change `C3` to 0: `D3` can use `=IF(C3=0,"",B3/C3)` to stay blank, but the 400 in `B3` still counts toward account spend — 1200 ÷ 40 = 30.
+
+The formula checker verifies reference consistency; it cannot decide which
+metric answers your question. This example is about changing one input and
+verifying the business meaning yourself. Regenerate with `npm run example:cpa`.
+
 **Platform notes**: formula checking and repair, reading and writing cells, styling,
 subtotals, merges and mail merge work across platforms. Chart creation and editing,
 native pivot tables, chart PNG export and PDF export need Windows with a local Excel
@@ -300,4 +313,3 @@ The tool accepts either `cells` (a map) or `path` (an absolute `.xlsx` path) —
   replaced before `/excel-set` and puts it back after `/excel-undo`, so the card no longer
   shows the old edited value. This is a local display overlay, not a fresh read: an external
   change to the file still needs a new `excel_read` / `excel_preview` result.
-
