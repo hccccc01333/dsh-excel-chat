@@ -4,6 +4,10 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+## v0.47.1 — 2026-12-23
+
+<!-- Write user-visible changes here before the next release. -->
+
 - **适配 DSH 0.3.0-rc.3 / 0.3.0-rc.4。** 开发与测试依赖升到 `@deepseek-ai/dsh-*`
   0.3.0-rc.4（锁文件同步），兼容性测试把这两个内核加入已支持列表；在 rc.4 的
   工具注册、宿主测试与客户端槽位类型下全量测试和构建通过。现有 peer 范围
