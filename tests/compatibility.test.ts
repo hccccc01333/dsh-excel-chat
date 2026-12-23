@@ -50,6 +50,8 @@ const SUPPORTED_KERNELS = [
   '0.2.1-rc.2',
   '0.2.2-rc.5',
   '0.3.0-rc.2',
+  '0.3.0-rc.3',
+  '0.3.0-rc.4',
 ]
 
 test('every published dsh kernel satisfies the bundle peer range', () => {
