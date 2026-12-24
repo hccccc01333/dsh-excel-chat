@@ -2,10 +2,20 @@
 
 **[简体中文](README.md) | English**
 
-[![npm version](https://img.shields.io/npm/v/dsh-excel-chat)](https://www.npmjs.com/package/dsh-excel-chat)
-[![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat)](https://github.com/hccccc01333/dsh-excel-chat/releases)
-[![license](https://img.shields.io/github/license/hccccc01333/dsh-excel-chat)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/dsh-excel-chat?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/dsh-excel-chat)
+[![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/releases)
+[![tests](https://img.shields.io/github/actions/workflow/status/hccccc01333/dsh-excel-chat/test.yml?branch=master&label=tests&style=flat-square&logo=githubactions&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/actions/workflows/test.yml?query=branch%3Amaster)
+[![license](https://img.shields.io/github/license/hccccc01333/dsh-excel-chat?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 [![dsh.so risk rating and install verification](https://www.dsh.so/badge/dsh-excel-chat.svg)](https://www.dsh.so/artifact/dsh-excel-chat/)
+
+[![DSH compatibility](https://img.shields.io/badge/DSH-%3E%3D0.1.0--rc.5%20%3C0.4.0--0-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![Node.js >= 24.9](https://img.shields.io/badge/Node.js-%3E%3D24.9-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
+[![core platform: macOS | Linux | Windows](https://img.shields.io/badge/core%20platform-macOS%20%7C%20Linux%20%7C%20Windows-2F6BFF?style=flat-square)](#five-minute-start)
+
+[![GitHub stars](https://img.shields.io/github/stars/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white&label=stars)](https://github.com/hccccc01333/dsh-excel-chat)
+[![GitHub forks](https://img.shields.io/github/forks/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white&label=forks)](https://github.com/hccccc01333/dsh-excel-chat/forks)
+[![issues welcome](https://img.shields.io/badge/issues-welcome-2ea44f?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/issues)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square&logo=git&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/pulls)
 
 <sub>A third party ([dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/)) statically scans each
 release and verifies it installs and runs: currently **risk low**, 0 critical/high/medium
@@ -19,6 +29,8 @@ formula in column D, bold the header, freeze the first row, add a filter" and th
 calls `excel_operate` to do it. Every edit is followed by an automatic formula check, and
 you can also ask it to "find what's wrong with this sheet" and repair it. Everything
 happens in the conversation — there is no Excel UI to memorise.
+
+**TL;DR:** Edit Excel in plain language inside DeepSeek Harness, with automatic formula checks, cell-level diffs, and an audit log you can roll back.
 
 What changed in each version is in the [CHANGELOG](CHANGELOG.md), and the release notes
 are on [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases).
@@ -41,14 +53,14 @@ Most "let an AI edit my spreadsheet" setups stop at **doing the thing** — they
 formula and report success. This one has two more steps after that, and those are the
 reason it exists:
 
-1. **It checks whether it broke anything.** Every operation is followed by a validation
+1. 🛡️ **It checks whether it broke anything.** Every operation is followed by a validation
    pass: column-pattern drift, hardcoded cells where the rest of the column has
    formulas, dead references, circular references. **It tells you, instead of leaving you
    to find out when you open Excel.**
-2. **It shows you the evidence.** Cell-level diffs, an audit log you can roll back, and a
+2. 🔎 **It shows you the evidence.** Cell-level diffs, an audit log you can roll back, and a
    health report written into the workbook itself.
 
-A third thing is easy to miss: **the core does not need Excel.** Formula validation and
+🧩 A third thing is easy to miss: **the core does not need Excel.** Formula validation and
 repair, reading and writing cells, styles, summaries, joins and pivot tables are written
 as plain XML and JavaScript, so they run on macOS and Linux too. Only the features that
 genuinely drive Excel — charts, native pivot tables, PDF export — require Windows.
@@ -62,14 +74,15 @@ genuinely drive Excel — charts, native pivot tables, PDF export — require Wi
 - [In action](#in-action-tool-result-cards) · [Architecture](#architecture) · [Five-minute start](#five-minute-start)
 - [Tools](#tools) · [Benchmarks and reliability](#benchmarks-and-reliability)
 - [Known limitations](#known-limitations) · [Links](#links)
+- [Star History](#star-history) · [Contributing and feedback](#contributing-and-feedback) · [License](#license)
 
 ## In action (tool result cards)
 
-| Capability menu: hand it a file, get options | Data insight: problems found for you |
+| 🧭 Capability menu: hand it a file, get options | 💡 Data insight: problems found for you |
 | --- | --- |
 | ![excel_menu](assets/feature-menu.png) | ![excel_insight](assets/feature-insight.png) |
 
-| Table preview: a real grid inline | Formula check + auto-repair: the diff at a glance |
+| 📊 Table preview: a real grid inline | 🩺 Formula check + auto-repair: the diff at a glance |
 | --- | --- |
 | ![excel_preview](assets/feature-preview.png) | ![excel_autofix](assets/feature-autofix.png) |
 
@@ -313,3 +326,17 @@ The tool accepts either `cells` (a map) or `path` (an absolute `.xlsx` path) —
   replaced before `/excel-set` and puts it back after `/excel-undo`, so the card no longer
   shows the old edited value. This is a local display overlay, not a fresh read: an external
   change to the file still needs a new `excel_read` / `excel_preview` result.
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=hccccc01333/dsh-excel-chat&type=Date)](https://star-history.com/#hccccc01333/dsh-excel-chat&Date)
+
+## Contributing and feedback
+
+Found a bug or have a feature idea? Open an [issue](https://github.com/hccccc01333/dsh-excel-chat/issues), or send a [pull request](https://github.com/hccccc01333/dsh-excel-chat/pulls). Read [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese) first for the test, build-artifact and docs-sync rules.
+
+If this plugin saves you a formula hunt or a diff review, please give the repo a [⭐ star](https://github.com/hccccc01333/dsh-excel-chat), so more people using spreadsheets in DeepSeek Harness can find it.
+
+## License
+
+MIT © 2026 dsh-excel-chat contributors · [LICENSE](LICENSE)

@@ -4,31 +4,43 @@
 
 在 DeepSeek Harness 里用自然语言改 Excel。改完会检查公式有没有受损，还能看单元格差异和审计记录，不用等到打开工作簿才发现问题。
 
+**TL;DR：** 在 DeepSeek Harness 里用自然语言改 Excel，每次编辑自动核验公式，并留下可回滚的审计记录与单元格级差异。
+
 **[先跑一次示例（不需要装 dsh）](#readme-try-demo)** · [安装插件](#readme-install-plugin) · [English](README.en.md)
+
+[![npm version](https://img.shields.io/npm/v/dsh-excel-chat?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/dsh-excel-chat)
+[![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/releases)
+[![tests](https://img.shields.io/github/actions/workflow/status/hccccc01333/dsh-excel-chat/test.yml?branch=master&label=tests&style=flat-square&logo=githubactions&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/actions/workflows/test.yml?query=branch%3Amaster)
+[![license](https://img.shields.io/github/license/hccccc01333/dsh-excel-chat?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
+[![dsh.so 风险评级与安装验证](https://www.dsh.so/badge/dsh-excel-chat.svg)](https://www.dsh.so/artifact/dsh-excel-chat/)
+
+[![DSH compatibility](https://img.shields.io/badge/DSH-%3E%3D0.1.0--rc.5%20%3C0.4.0--0-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![Node.js >= 24.9](https://img.shields.io/badge/Node.js-%3E%3D24.9-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
+[![core platform: macOS | Linux | Windows](https://img.shields.io/badge/core%20platform-macOS%20%7C%20Linux%20%7C%20Windows-2F6BFF?style=flat-square)](#5-分钟上手)
+
+[![GitHub stars](https://img.shields.io/github/stars/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white&label=stars)](https://github.com/hccccc01333/dsh-excel-chat)
+[![GitHub forks](https://img.shields.io/github/forks/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white&label=forks)](https://github.com/hccccc01333/dsh-excel-chat/forks)
+[![issues welcome](https://img.shields.io/badge/issues-welcome-2ea44f?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/issues)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square&logo=git&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/pulls)
+
+<sub>[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/) 提供针对发布版本的静态扫描与安装验证。</sub>
 
 <img src="assets/before-after.png" alt="示例工作簿的公式异常检出与修复前后对照" width="820">
 
 上图展示的是示例工作簿，不是现场客户数据。示例需要 Node ≥ 24.9；图表、原生透视表和 PDF 导出另需 Windows 和本机 Excel。
 
-[![npm version](https://img.shields.io/npm/v/dsh-excel-chat)](https://www.npmjs.com/package/dsh-excel-chat)
-[![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat)](https://github.com/hccccc01333/dsh-excel-chat/releases)
-[![license](https://img.shields.io/github/license/hccccc01333/dsh-excel-chat)](LICENSE)
-[![dsh.so 风险评级与安装验证](https://www.dsh.so/badge/dsh-excel-chat.svg)](https://www.dsh.so/artifact/dsh-excel-chat/)
-
 ---
-
-<sub>[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/) 提供针对发布版本的静态扫描与安装验证。</sub>
 
 ## 为什么用它
 
 大多数“让 AI 改表格”的方案到**执行**就结束了——它把公式写下去，然后告诉你“已完成”。
 这个项目在**执行之后**还有两步，那两步才是它存在的理由：
 
-1. **它验证自己有没有改坏。** 每次操作后自动体检：列内公式模式是否偏移、有没有
+1. 🛡️ **它验证自己有没有改坏。** 每次操作后自动体检：列内公式模式是否偏移、有没有
    hardcode、引用是否失效、有没有循环引用。**改坏了它会说，而不是等你打开 Excel 才发现。**
-2. **它给出改前改后的证据。** 单元格级 diff、可回滚的审计日志、写进文件本身的健康报告。
+2. 🔎 **它给出改前改后的证据。** 单元格级 diff、可回滚的审计日志、写进文件本身的健康报告。
 
-第三件不太显眼但同样重要：**核心能力不依赖 Excel**。公式校验与修复、读写单元格、
+🧩 第三件不太显眼但同样重要：**核心能力不依赖 Excel**。公式校验与修复、读写单元格、
 样式、汇总、关联、透视表（写 XML）都是纯 JavaScript 实现的，**macOS 和 Linux 上一样能跑**；
 只有需要真正调用 Excel 的功能（图表、原生透视表、PDF 导出）才要求 Windows。
 
@@ -41,6 +53,7 @@
 - [界面预览](#界面预览工具结果卡片) · [架构](#架构) · [5 分钟上手](#5-分钟上手)
 - [工具](#工具)（[先看懂文件](#先看懂文件) · [动手改文件](#动手改文件) · [公式体检与修复](#公式体检与修复这个项目的核心) · [对比与图表](#对比与图表)）
 - [评测与可靠性](#评测与可靠性) · [已知限制](#已知限制) · [相关链接](#相关链接)
+- [Star History](#star-history) · [贡献与反馈](#贡献与反馈) · [许可证](#许可证)
 
 ![dsh-excel-chat 能力一览](assets/feature-grid.png)
 
@@ -55,11 +68,11 @@
 
 ## 界面预览（工具结果卡片）
 
-| 能力菜单：给文件就给你选项 | 数据洞察：自动发现数据问题 |
+| 🧭 能力菜单：给文件就给你选项 | 💡 数据洞察：自动发现数据问题 |
 | --- | --- |
 | ![excel_menu 能力菜单](assets/feature-menu.png) | ![excel_insight 数据洞察](assets/feature-insight.png) |
 
-| 表格预览：对话内真网格 | 公式体检 + 自动修复：差异一目了然 |
+| 📊 表格预览：对话内真网格 | 🩺 公式体检 + 自动修复：差异一目了然 |
 | --- | --- |
 | ![excel_preview 表格预览](assets/feature-preview.png) | ![excel_autofix 自动修复](assets/feature-autofix.png) |
 
@@ -289,4 +302,19 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
   replaced before `/excel-set` and puts it back after `/excel-undo`, so the card no longer
   shows the old edited value. This is a local display overlay, not a fresh read: a later
   external change to the file still needs a new `excel_read` / `excel_preview` result.
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=hccccc01333/dsh-excel-chat&type=Date)](https://star-history.com/#hccccc01333/dsh-excel-chat&Date)
+
+## 贡献与反馈
+
+发现 Bug 或有功能建议？欢迎提交 [Issue](https://github.com/hccccc01333/dsh-excel-chat/issues)，也欢迎直接提 [Pull Request](https://github.com/hccccc01333/dsh-excel-chat/pulls)。动手前请先读 [CONTRIBUTING.md](CONTRIBUTING.md)：测试、构建产物与文档同步规则都在里面。
+
+如果这个插件帮你省下了查公式、核对 diff 的时间，欢迎给仓库点一个 [⭐ Star](https://github.com/hccccc01333/dsh-excel-chat)，让更多在 DeepSeek Harness 里处理表格的人找到它。
+
+## 许可证
+
+MIT © 2026 dsh-excel-chat contributors · [LICENSE](LICENSE)
+
 <sub>[Project icon · SVG](.github/readme/icon.svg)</sub>
