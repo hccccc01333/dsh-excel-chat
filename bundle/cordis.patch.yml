@@ -17,3 +17,13 @@
         #     config:
         #       language: en
         language: zh
+        # ReSheet uses the session model unless both DSH route options are set.
+        # Store recognized drafts under DSH_HOME. Set false for memory-only sessions.
+        persistReSheet: true
+        # Split tall ruled tables into up to eight images for the vision model.
+        # Set false to keep each recovery to a single vision request.
+        segmentReSheet: true
+        # vision (default), hybrid (only flagged crops) or local (Windows OCR only).
+        resheetMode: vision
+        # visionProvider: "your-vision-provider"
+        # visionModel: "your-vision-model"

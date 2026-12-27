@@ -23,6 +23,12 @@ export function t(key: string, params?: Record<string, unknown>): string {
 
 export const LOCALE_DICTS: Record<'zh' | 'en', Record<string, string>> = {
   zh: {
+    rsLanguage: 'zh',
+    rsSummary: '{rows} 行 × {columns} 列 · {count} 个公式 · {conflicts} 处冲突',
+    rsSnapshot: '调用时 · ',
+    rsPreview: '本次试算未保存，下方显示当前工作表。',
+    rsStitched: '已拼接 {parts} 张原图，调用视觉模型 {calls} 次。选中单元格可定位到对应截图。',
+    rsSegments: '已拼接 {parts} 段，调用视觉模型 {calls} 次。在公式栏左侧输入地址，回车定位。',
     '能力清单': '能力清单',
     'workbench': '工作台',
     'nActions': '{count} 项可执行',
@@ -151,6 +157,12 @@ export const LOCALE_DICTS: Record<'zh' | 'en', Record<string, string>> = {
     'workbookDiffEmpty': '两个工作簿的单元格内容完全一致',
   },
   en: {
+    rsLanguage: 'en',
+    rsSummary: '{rows} rows × {columns} cols · {count} formulas · {conflicts} mismatches',
+    rsSnapshot: 'At tool call · ',
+    rsPreview: 'What-if preview only. The current sheet is shown below.',
+    rsStitched: 'Joined {parts} images with {calls} vision requests. Select a cell to locate its screenshot.',
+    rsSegments: 'Joined {parts} sections with {calls} vision requests. Enter a cell address to the left of the formula bar and press Enter.',
     '能力清单': 'Capability menu',
     'workbench': 'Workbench',
     'nActions': '{count} ready to run',

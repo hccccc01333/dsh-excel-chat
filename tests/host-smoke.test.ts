@@ -56,6 +56,10 @@ const EXPECTED_TOOLS = [
   'excel_preview',
   'excel_profile',
   'excel_read',
+  'excel_resheet',
+  'excel_review_recovery',
+  'excel_recalculate',
+  'excel_resheet_export',
   'excel_repair_formulas',
   'excel_semantic_profile',
   'excel_task',
@@ -67,7 +71,7 @@ const EXPECTED_TOOLS = [
 ].sort()
 
 /** The commands the plugin registers when the host offers a command service. */
-const EXPECTED_COMMANDS = ['excel-doctor', 'excel-set', 'excel-undo'].sort()
+const EXPECTED_COMMANDS = ['excel-doctor', 'excel-resheet', 'excel-set', 'excel-undo'].sort()
 
 interface Host {
   ctx: Context

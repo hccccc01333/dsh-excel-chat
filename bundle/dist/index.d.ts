@@ -15,6 +15,11 @@ export interface ExcelChatConfig {
      * translated either: it is model input with tuned few-shot examples.
      */
     language?: 'zh' | 'en';
+    visionProvider?: string;
+    visionModel?: string;
+    persistReSheet?: boolean;
+    segmentReSheet?: boolean;
+    resheetMode?: 'vision' | 'local' | 'hybrid';
 }
 /**
  * dsh validates a plugin's config against this schema, so the option shows up
@@ -22,8 +27,18 @@ export interface ExcelChatConfig {
  * Declared here because the loader reads `Config` from the plugin entry.
  */
 export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
+    visionProvider: Schema<string, string, "plain">;
+    visionModel: Schema<string, string, "plain">;
+    persistReSheet: Schema<boolean, boolean, "defined">;
+    segmentReSheet: Schema<boolean, boolean, "defined">;
+    resheetMode: Schema<"hybrid" | "local" | "vision", "hybrid" | "local" | "vision", "defined">;
     language: Schema<"en" | "zh", "en" | "zh", "defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
+    visionProvider: Schema<string, string, "plain">;
+    visionModel: Schema<string, string, "plain">;
+    persistReSheet: Schema<boolean, boolean, "defined">;
+    segmentReSheet: Schema<boolean, boolean, "defined">;
+    resheetMode: Schema<"hybrid" | "local" | "vision", "hybrid" | "local" | "vision", "defined">;
     language: Schema<"en" | "zh", "en" | "zh", "defined">;
 }>>, "plain">;
 export declare function apply(host: Context, config?: ExcelChatConfig): void;

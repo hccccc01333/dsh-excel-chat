@@ -210,6 +210,90 @@ because code keys off it. See [docs/usage.md](docs/usage.md).
 The full guide is in [docs/usage.md](docs/usage.md); role-specific recipes (operations,
 product, data analysis) are in [docs/roles.md](docs/roles.md).
 
+## ReSheet screenshot recovery
+
+Paste a single table screenshot into DSH and ask for an editable Excel workbook. Expand the `excel_resheet` card to compare the image and sheet. Click either view to locate a cell in both. Double-click a cell, edit its value or formula and press Enter. Column confirmation skips mismatches and prior edits. Expand the workbench, jump to inputs or changed cells, and undo or redo the latest edit.
+
+In the default vision mode the image goes to the selected service. To use a separate DSH vision route, set both options below in your profile's `cordis.patch.yml`. Omit both to reuse the session model. If the chat model rejects images, send the absolute local image path in a text message.
+
+```yaml
+- id: vera
+  config:
+    visionProvider: "your-vision-provider"
+    visionModel: "your-vision-model"
+```
+
+- `excel_resheet` accepts pasted screenshots or ordered absolute paths in `images`. Set `inferFormulas: false` to recover values only. Single-image requests in the same conversation can reuse the original recognition for the same attachment, model and inference settings. Pass `fresh: true` to read it again.
+- `excel_review_recovery` inspects the evidence and candidates. Scores rank alternatives. Ambiguity, insufficient evidence and conflicts keep the recognized value.
+- `excel_recalculate` previews changes by default. For example, use `column: "E"` and `factor: 0.9` to simulate a 10% unit cost reduction. Only `commit: true` updates the sheet. Formulas support local arithmetic, parentheses and single-range SUM, AVERAGE, MAX and MIN.
+- `excel_resheet_export` creates a new .xlsx in the home directory or at a new absolute `outPath`. ReSheet contains current values and formulas. Original keeps the recognized text. Pass the returned `outputPath` to existing ExcelChat tools.
+
+Reuse the returned `recoveryId` within the original session. Once the workbench shows “Saved locally”, reopen the original conversation card after a restart to resume editing, undo or redo. The most recent 16 results stay in memory. Older drafts load on demand. If the DSH image attachment is missing, you can still edit and export the sheet.
+
+For tall PNG or JPEG tables (48+ rows) with reliable rules, ReSheet can use the host’s Sharp decoder to split a single image along full row boundaries. It processes up to eight sections, two at a time, with at most two extra requests for malformed or incomplete sections. Each section is stored as a DSH attachment and sent to the configured vision route, consuming provider quota. Set `segmentReSheet: false` for single-request mode. Unsupported layouts fall back to one image. ReSheet checks dimensions before joining, keeps repeated rows and evaluates formulas on the whole sheet. On long tables, type a cell address to the left of the formula bar and press Enter to jump in both views.
+
+By default, `<DSH_HOME>/storages/excel-chat/resheet.sqlite` (usually under `~/.dsh`) stores recognized text, attachment references, formulas and edits locally. The database has no additional encryption and persists after conversation removal. Set `persistReSheet: false` in plugin configuration to disable local draft reads and writes and retain existing records. Export temporary drafts before restarting or opening many other sheets. Upload screenshots again for memory-only cards from earlier versions.
+
+**Calculator**. Adjust several inputs together using sliders or numeric fields. Choose relative changes for eligible detail rows (quantities may be fractional) or exact values for one row. Profit margin is revenue-weighted. Compare up to three temporary plans and select one to restore its inputs. Switching scope, editing or closing clears comparisons. Previews run locally. Apply to sheet writes one undoable batch, which you can then export.
+
+The calculator uses common numeric inputs and results from active same-row formulas. It excludes summaries, unresolved rows and rows without eligible formulas. Call `excel_review_recovery` without an address to inspect `calculator`. Pass `adjustments: [{column:"C",factor:1.2},{column:"E",factor:0.9}]` to `excel_recalculate` for a 20% volume increase and 10% unit cost reduction. Alternatively set `row: 2` and `adjustments: [{column:"B",value:120}]` for B2. Supply percentages as fractions in API calls and as percent numbers in the single-row controls.
+
+**Vertical stitching**. Paste 2–6 screenshots of the same table in one message, ordered from top to bottom. Each image uses the vision service. Keep columns in order and optionally repeat the full header. For automatic stitching include a unique exact overlap with at least two distinct records, each unique on both pages with at least two nonempty cells. Other duplicates stay intact. The final sheet supports up to 2,000 rows, 64 columns and 12,000 cells.
+
+If ambiguous, resend with explicit counts of matching data rows per adjacent pair, excluding headers. For example, `overlapRows: [2, 0]` joins three pages and keeps every detail row at the second boundary. Switch images to inspect shared rows. The exported Sources tab maps each image row to its workbook row. Replace `--corpus 1000` below with `--stitch` to test two images, cross-page totals and Excel readback.
+
+**Recognition modes**. Set `resheetMode` on the plugin or pass `mode` to `excel_resheet`. Omitting it or using `auto` follows the profile.
+
+- `vision` (default) sends each image or long-table segment to the vision route. Supports PNG, JPEG, WebP and GIF.
+- `local` uses Windows OCR at multiple scales without a vision model. With this profile setting the tool cannot switch to network recognition.
+- `hybrid` sends only crops of flagged cells and suspected arithmetic mismatches, up to 12 cells and one quarter of the grid per image. Clean pages skip review. The hybrid profile forbids whole-image vision calls. A failed review keeps local readings. Disagreements require manual confirmation. The optional OCR worksheet records the evidence.
+
+Local and hybrid recognition need Windows OCR language support and the host's Sharp component. Use one clearly ruled rectangular table per PNG or JPEG, up to 6 megapixels and 2,000 nonempty cells per image. Check IDs, decimals and percentages, especially in compressed images or complex layouts. No Python is required.
+
+Local OCR makes additional checks for isolated characters and short numbers. In numeric columns, corrections to S/5, minus signs and decimal points in percentages require matching strokes in the image. A digit among single letters is flagged for review. Select a cell or open the exported OCR sheet to inspect the readings. Blurred runs of digits can still be missed.
+
+Local and hybrid modes use text edges, contrast and row height to decide whether to enhance a local copy. Hybrid review prioritizes calculation conflicts, suspect inputs to those calculations and headers. For low-quality screenshots, each selected crop travels alongside its enhanced copy in a single request per screenshot. Remaining flagged cells stay available for manual review. When readings differ, “Use enhanced value” and “Use reviewed value” both insert literal values. The exported OCR sheet retains the enhanced readings.
+
+**Correcting a transcription.** Select a cell and open “Correct transcription” to enter the text shown in the screenshot. You can also confirm the original reading or use a local enhancement or vision suggestion. Select multiple suggestions under “Check vision suggestions” and undo them as a batch. ReSheet checks fields and formulas against the corrected readings before reapplying manual edits and scenario values. Arithmetic conflicts still require review. “Keep original” pins the initial value. Double-click edits and scenarios leave the transcription unchanged. Original retains the initial readings and OCR records the confirmed text and its source.
+
+These limits apply to ReSheet recognition. Pasted images may already reach the chat model. For sensitive images use a local path with `resheetMode: local`. Paths remain part of the conversation. The initial local or hybrid tool reply omits recognized cell text. Subsequent review, calculation and export calls can return data. DSH 0.3 uses the session API. Older hosts may log slash command results.
+
+### ReSheetBench acceptance checks
+
+On Windows run `node scripts/resheet-bench.mjs --ocr local --runtime "<DSH root>"` to test native OCR without a vision adapter. To test hybrid review add `--ocr hybrid` to the live command below. Optionally add one of `--long`, `--stitch` or `--stress` for harder cases. The report includes transcription mismatches by address.
+
+Run `npm run build:bundle` and `npm run bench:resheet`. The default offline run uses the known text of two sample PNGs and checks cell positioning, recalculation, conflict protection and exported workbooks. Its text counts are fixture checks and cannot measure OCR accuracy.
+
+For a larger offline run, use DSH's bundled `sharp` to render up to 1,000 samples across 10 scenarios. Each case includes a source workbook, five input changes with independently calculated results, and a check of the exported formulas, cached values and original text.
+
+```sh
+node scripts/resheet-bench.mjs --corpus 1000 --runtime "<DSH root>" --out "./bench-results"
+node scripts/resheet-bench.mjs --corpus 100 --ocr local --runtime "<DSH root>" --out "./bench-results"
+```
+
+The first command replays labels. The second runs real Windows OCR on 100 samples. Each batch of ten covers sales, payroll, grades, household expenses, inventory, budgets, profit and margin, financial growth, tiered headers and either a conflict or ambiguous inputs. Each source workbook, image and `-truth.json` shares the same data. Independent arithmetic provides expected results without Excel.
+
+- The default seed is 1. Repeat a failure with the same `--seed`, corpus size and `--only sales-1,anomaly-2`. Use `--quality clean` for PNG, `jpeg` for compression, `blur` for blurred JPEG, or `mixed` to rotate every ten examples.
+- Check `report.md` for scenario and quality breakdowns and `report.json` for counts, differences by address and timings. Cases run independently. Any strict failure gives a nonzero exit status. CI runs both offline examples and tests 1,000 in-memory grids on Windows and Linux.
+- OCR accuracy requires exact nonempty text. Structural accuracy checks dimensions, header depth and merges. High-score precision counts automatic formulas scoring at least 0.95 before any simulated confirmation. Conflict and ambiguity cases then confirm a specified candidate column while protecting exceptions. Each perturbation must match the input and all checked results. Skipped rounds stay in the denominator.
+- Preservation compares `Original` with recognized text. ExcelJS reopens the exported files and checks cell values, formulas and caches. Thresholds are engineering targets. The benchmark runs from the repository and adds no plugin dependencies.
+
+On Windows with Excel installed, run `./scripts/resheet-excel.ps1 -Directory "<folder with report.json>" -Limit 30` only on trusted, locally generated offline corpus output. A separate Excel instance opens the first 30 workbook pairs read-only, restores the inputs in memory and compares both sheets with the oracle at baseline and after each of five changes. Results go to `excel-*.json`. Neither workbook is saved.
+
+Use `--long` in place of `--corpus 1000` for a 130 × 8 profit sheet. The offline fixture compares each crop with its original pixels. Both modes verify duplicate rows, totals, six input changes and Excel readback. With `--live`, each section uses the configured vision route.
+
+Use `--stress` in place of `--corpus 1000` for tiered headers, merged groups, a profit statement with a loss, a blurred JPEG and the DSH screenshot in this repository. Add `--only financial,blur` to select cases. Failures are recorded in `report.json` alongside cell differences, center alignment, formula and export checks. The runner completes all cases before exiting nonzero on failure. Adding `--live` sends selected fixtures to the configured model and uses quota.
+
+The report separates local processing time and model latency. In `local-grid` mode PNG rules or JPEG rules (when the host provides `sharp`) supply coordinates and the vision model reads the text. Offline runs replay labels in place of model output.
+
+To send the two synthetic screenshots to an image-capable pi-ai route, use the following command with a local DSH package root containing `node_modules`. This uses provider quota. Adding `--corpus N` to the live command sends N generated images instead of the two examples.
+
+```sh
+node scripts/resheet-bench.mjs --live --runtime "<DSH root>" --profile "<cordis.patch.yml path>" --provider "<route>" --model "<model ID>" --out "./bench-results"
+```
+
+Each run creates a new directory. The report counts exact text matches (`correct`) and corresponding overlays containing the true cell center (`aligned`). For clear PNGs, local grid lines can refine the model's coordinates when the row and column counts agree.
+
 ## Tools
 
 Grouped by **what you want to do**, not by source module.
@@ -221,6 +305,10 @@ Grouped by **what you want to do**, not by source module.
 | `excel_profile` | Quick look at a big sheet: detects the header, per-column type / missing / uniques / numeric range / frequent values / samples, and suggests a read range; together with `excel_read`'s `maxRows` paging it keeps a whole sheet from flooding the conversation with tokens |
 | `excel_semantic_profile` | Semantic profile: classifies each column as time / dimension / measure / identifier, detects granularity, derived measures (formulas) and cross-sheet join keys; run it first for analysis tasks so the agent stops guessing "is region column B?" |
 | `excel_read` | Exact reads: value / formula / type / number format / font / fill / alignment / merges / data validation, so you can see the cell state before editing |
+| `excel_resheet` | Recover one table from screenshots using local, hybrid or vision recognition |
+| `excel_review_recovery` | Inspect evidence, formula candidates and variables and confirm user decisions |
+| `excel_recalculate` | Recalculate edits or scenarios with preview by default |
+| `excel_resheet_export` | Write a new workbook with formulas, original readings and available evidence |
 | `excel_preview` | Table preview: renders the requested sheet or range as a Markdown table (visible inline) plus an HTML preview file. Answers "what does this table look like" |
 | `excel_menu` | Can't describe what you want? Hand it a file and get a menu — a one-line summary of what's inside, then options for cleaning, filling blanks, reports, pivots, charts, health checks, notifications and role templates, each with example wording you can just pick |
 | `excel_insight` | Data insight: a one-line summary plus heuristic checks for missing values, duplicates, outliers, negatives, stray whitespace and formulas, **analytical findings (a measure trending across periods, a measure concentrated in a few categories)**, and next-step suggestions. Answers "what's wrong with this sheet", "what is this sheet trending towards" and "summarise it for me" |

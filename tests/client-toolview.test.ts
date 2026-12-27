@@ -1,7 +1,36 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { executeCommand, runWorkbench } from '../src/client/command-remote.ts'
 import { TOOLVIEW_CSS } from '../src/client/styles.ts'
+
+test('commands select one host signature and never replay an edit', async () => {
+  const calls: unknown[][] = []
+  const result = { kind: 'success', text: 'ok' }
+  const gateway = { has() {}, async execute(...args: unknown[]) {
+    calls.push(args)
+    return { ok: true, value: { result } }
+  } }
+  const legacy = { async execute(...args: unknown[]) { calls.push(args); return { result } } }
+  const line = '/excel-resheet {"action":"edit"}'
+  assert.equal(await executeCommand(gateway, line, 'session', true), result)
+  assert.equal(await executeCommand(gateway, line, 'session', false), result)
+  assert.equal(await executeCommand(legacy, line, 'session', false), result)
+  assert.deepEqual(calls, [['session', line, []], [line, []], ['session', line]])
+})
+
+test('ReSheet uses a session RPC and never resubmits rejected edits as chat commands', async () => {
+  const calls: unknown[] = []
+  const payload = { id: 'sheet1', action: 'edit', revision: 3, change: { address: 'C2', value: '60' } }
+  const connection = { rpc: { async call(route, endpoint, data, signal) {
+    assert.ok(signal instanceof AbortSignal)
+    calls.push([route, endpoint, data])
+    return { ok: false, error: { message: 'rejected' } }
+  } } }
+  await assert.rejects(runWorkbench(connection, 'session1', payload), /rejected/)
+  assert.deepEqual(calls, [['/api', 'excelReSheet/interact',
+    { args: { agentId: 'session1', rawInput: JSON.stringify(payload) } }]])
+})
 
 test('toolview styles inherit the DSH theme tokens', () => {
   for (const token of [

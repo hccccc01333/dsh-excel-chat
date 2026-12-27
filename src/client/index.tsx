@@ -36,6 +36,9 @@ import {
   scopeGlobalTypingToGrid,
   type WindowListener,
 } from './dom-guards.ts'
+import { executeCommand, runWorkbench, type WorkbenchConnection, type CommandOutcome, type CommandsRemote } from './command-remote.ts'
+import { RecoveringView, ReSheetView } from './resheet.tsx'
+import resheetCss from './resheet.css'
 import { TOOLVIEW_CSS } from './styles.ts'
 import { LOCALE_DICTS, LOCALE_NS, setTranslator, t, type Translate } from './locale.ts'
 import {
@@ -63,6 +66,7 @@ import {
   type WorkbookDiffData,
 } from './components.tsx'
 
+const RESHEET_TOOLS = new Set(['excel_resheet', 'excel_review_recovery', 'excel_recalculate', 'excel_resheet_export'])
 /** Tools whose settled result is a cell table (excel_read / excel_preview). */
 const TABLE_TOOLS = new Set(['excel_read', 'excel_preview'])
 /** Tools whose settled result is a report/summary object. */
@@ -116,36 +120,9 @@ interface ClientContext {
   }
 }
 
-interface CommandOutcome {
-  kind: string
-  text?: string
-}
-
-/**
- * `remote.commands` exists in both 0.2.1 and 0.2.2, but 0.2.2 mounts it through
- * the typed Remote gateway: the agent is injected from context, so the caller
- * passes `(line, attachments)` and gets `{ ok, value: { result } }`. The old
- * service took `(sessionId, line)` and returned `{ result }` directly.
- */
-interface CommandsRemote {
-  execute(...args: unknown[]): Promise<unknown>
-  /** Present on the 0.2.2 typed Remote namespace service, absent on the legacy one. */
-  has?: unknown
-}
-
-/** Call the command service across both host shapes and return its outcome. */
-async function runCommand(line: string, sessionId: string): Promise<CommandOutcome> {
+async function runCommand(line: string, sessionId: string, phasedView: boolean): Promise<CommandOutcome> {
   if (commandsRemote === null) throw new Error(t('commandNotReady'))
-  const isGatewayRemote = 'has' in commandsRemote && typeof commandsRemote.has === 'function'
-  const outcome = isGatewayRemote
-    ? await commandsRemote.execute(line, [])
-    : await commandsRemote.execute(sessionId, line)
-  const value = outcome as {
-    ok?: boolean
-    value?: { result?: CommandOutcome }
-    result?: CommandOutcome
-  }
-  const result = value.value?.result ?? value.result
+  const result = await executeCommand(commandsRemote, line, sessionId, phasedView)
   if (result === undefined || typeof result.kind !== 'string') {
     throw new Error(t('commandUnexpected'))
   }
@@ -154,6 +131,7 @@ async function runCommand(line: string, sessionId: string): Promise<CommandOutco
 
 /** Set once by the client plugin body; used by the toolview for in-place edits. */
 let commandsRemote: CommandsRemote | null = null
+let workbenchConnection: WorkbenchConnection | undefined
 
 function settledText(block: ToolCallViewProps['block']): string | null {
   if (!('kind' in block)) return null
@@ -365,6 +343,7 @@ function SpreadsheetView({
 
 /** Toolview for one excel_* tool: spreadsheet grid, report card, or fallback. */
 export function ExcelToolView(props: ToolCallViewProps): ReactNode {
+  const phasedView = 'phase' in props && props.phase === 'result'
   const { toolName, block, inputActions, openFile } = props as unknown as {
     toolName: string
     block: ToolCallViewProps['block']
@@ -374,6 +353,7 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
   }
   const [savedNote, setSavedNote] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [dataVersion, setDataVersion] = useState(0)
+  const [sheetCounts, setSheetCounts] = useState<{ recoveryId: string; formulas: number; conflicts: number }>()
   /** Local display values kept after an in-place edit so undo can restore them. */
   const [overrides, setOverrides] = useState<Record<string, string | null>>({})
   /** The last in-place edit; `/excel-undo` reverts exactly one edit. */
@@ -410,11 +390,26 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
     () => parsedSheets === null ? null : applyCellOverrides(parsedSheets, overrides),
     [parsedSheets, overrides],
   )
-  if (text === null) return null
+  if (text === null) return toolName === 'excel_resheet' ? <RecoveringView /> : null
   const canEdit = TABLE_TOOLS.has(toolName) && typeof inputActions?.setDraft === 'function'
   const useText: UseText | undefined = typeof inputActions?.setDraft === 'function'
     ? (value) => inputActions.setDraft!(value)
     : undefined
+  if (RESHEET_TOOLS.has(toolName) && parsed && typeof parsed === 'object' && 'recoveryId' in parsed) {
+    const result = parsed as { recoveryId: string; rows: number; columns: number; formulas: number; conflicts: number; outputPath?: string; previewOnly?: boolean; timing?: { mode?: string; parts?: number; calls?: number } }
+    const current = sheetCounts?.recoveryId === result.recoveryId ? sheetCounts : result
+    const summary = (current === result ? t('rsSnapshot') : '') +
+      t('rsSummary', { rows: result.rows, columns: result.columns, count: current.formulas, conflicts: current.conflicts })
+    return <ToolCard title="ReSheet" icon="▦" summary={summary} card={card} tone={current.conflicts ? 'warn' : 'success'}>
+      {result.timing?.parts && <p className="dshe-note">{t(result.timing.mode === 'stitched' ? 'rsStitched' : 'rsSegments', { parts: result.timing.parts, calls: result.timing.calls })}</p>}
+      {result.outputPath && <button className="dshe-btn" type="button" onClick={() => openFile?.(result.outputPath!)}>{result.outputPath}</button>}
+      {result.previewOnly && <p className="dshe-note">{t('rsPreview')}</p>}
+      <ReSheetView key={result.recoveryId} id={result.recoveryId} openFile={openFile} onCounts={setSheetCounts}
+        run={payload => phasedView && workbenchConnection?.rpc?.call
+            ? runWorkbench(workbenchConnection, String(props.sessionId), payload)
+            : runCommand('/excel-resheet ' + JSON.stringify(payload), String(props.sessionId), phasedView)} />
+    </ToolCard>
+  }
   if (TABLE_TOOLS.has(toolName) && parsed !== null) {
     const value = parsed as TableShape
     const tableTitle = toolName === 'excel_preview' ? t('excelPreview') : t('excelRead')
@@ -437,7 +432,7 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
         try {
           const result = await runCommand(
             `/excel-set ${JSON.stringify({ path: filePath, cell: cellId, value: newValue })}`,
-            String(props.sessionId),
+            String(props.sessionId), phasedView,
           )
           if (result.kind === 'success') {
             undoTarget.current = {
@@ -457,7 +452,7 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
         try {
           const result = await runCommand(
             `/excel-undo ${JSON.stringify({ path: filePath })}`,
-            String(props.sessionId),
+            String(props.sessionId), phasedView,
           )
           if (result.kind === 'success') {
             const target = undoTarget.current
@@ -584,6 +579,7 @@ export function ExcelToolView(props: ToolCallViewProps): ReactNode {
 
 /** Client plugin body: register the excel_* toolviews into the details column. */
 export function apply(ctx: ClientContext): void {
+  workbenchConnection = ctx.get('connection') as WorkbenchConnection | undefined
   commandsRemote = (ctx.get('remote.commands') as CommandsRemote | undefined) ?? null
   // Card chrome follows the Web GUI language, independently of the Host tool
   // output language. Registering dictionaries is an owned effect so HMR
@@ -605,13 +601,14 @@ export function apply(ctx: ClientContext): void {
   document.head.appendChild(sheets)
   const views = document.createElement('style')
   views.dataset.plugin = 'dsh-excel-chat-views'
-  views.textContent = TOOLVIEW_CSS
+  views.textContent = TOOLVIEW_CSS + resheetCss
   document.head.appendChild(views)
   ctx.effect(() => () => {
     sheets.remove()
     views.remove()
   }, 'dsh-excel-chat: styles')
   for (const tool of [
+    ...RESHEET_TOOLS,
     ...TABLE_TOOLS,
     ...SUMMARY_TOOLS,
     ...FIND_TOOLS,

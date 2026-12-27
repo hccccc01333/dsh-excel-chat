@@ -62,6 +62,9 @@ jobs:
       - name: Test
         run: node --test tests/*.test.ts
 
+      - name: ReSheetBench offline registry and Excel readback
+        run: npm run bench:resheet
+
       - name: Pack (dry run)
         working-directory: bundle
         run: npm pack --dry-run

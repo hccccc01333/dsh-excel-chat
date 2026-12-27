@@ -34,11 +34,10 @@ function namesInTables(markdown: string): Set<string> {
 }
 
 async function registeredTools(): Promise<string[]> {
-  // The registrations live in src/tools/*.ts; scanning only src/index.ts reported
-  // every tool as missing the moment they were split out, which is the guard doing
-  // its job — it fails loudly when the layout it assumes changes.
+  // ReSheet owns its registry alongside the shared src/tools registrations.
   const dir = fileURLToPath(new URL('../src/tools/', import.meta.url))
   const files = (await readdir(dir)).filter((name) => name.endsWith('.ts'))
+  files.push('../resheet/index.ts')
   const found = new Set<string>()
   for (const file of files) {
     for (const match of (await readFile(join(dir, file), 'utf8')).matchAll(/name: '(excel_\w+)'/g)) found.add(match[1]!)

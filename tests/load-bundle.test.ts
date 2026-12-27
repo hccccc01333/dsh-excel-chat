@@ -168,3 +168,25 @@ test('the language config option switches user-facing output', async () => {
   assert.ok(value.suggestions.every((suggestion) => !/[\u4e00-\u9fa5]/.test(suggestion)))
   await ctx.fiber.dispose()
 })
+
+test('the 0.3 ReSheet endpoint resolves a host agent and disappears on unload', async () => {
+  const ctx = new Context()
+  await mountTools(ctx)
+  ctx.provide('typertGateway', {})
+  const fiber = await ctx.plugin(await import(bundleUrl))
+  try {
+    const service = await new Promise<any>(resolve => {
+      ctx.inject(['excelReSheet'], inner => resolve(inner.get('excelReSheet')))
+    })
+    assert.ok(service)
+    assert.equal(service.typertRemote.namespace, 'excelReSheet')
+    const { remoteMethods } = await import('@deepseek-ai/dsh-typert-protocol')
+    assert.deepEqual(remoteMethods(service).map(entry => entry.method), ['interact'])
+    await assert.rejects(service.interact(undefined, '{}'), /Invalid ReSheet session/)
+    const response = await service.interact({ id: 'other' }, '{"action":"open","id":"missing"}')
+    assert.equal(response.kind, 'error')
+  } finally {
+    await fiber.dispose()
+  }
+  assert.equal(ctx.get('excelReSheet'), undefined)
+})

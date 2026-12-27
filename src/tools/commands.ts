@@ -1,5 +1,5 @@
 /**
- * The three slash commands.
+ * Local workbook and workbench commands.
  *
  * They act on a local file in place rather than producing a new one, which is why
  * they are commands and not tools: the user typed a path and expects that file to
@@ -10,7 +10,7 @@ import { t } from '../i18n.ts'
 import { applyInPlaceEdit, revertInPlaceEdit } from '../live-edit.ts'
 import { runDoctorChecks } from '../doctor.ts'
 
-export function registerCommands(ctx: Context): void {
+export function registerCommands(ctx: Context, resheet?: (invocation: { rawInput: string }) => Promise<{ kind: 'success' | 'error'; text: string }>): void {
 const commands = ctx.get('commands') as {
   register(definition: {
     name: string
@@ -20,6 +20,11 @@ const commands = ctx.get('commands') as {
   }): () => void
 } | undefined
 if (commands) {
+  if (resheet) ctx.effect(() => commands.register({
+    name: 'excel-resheet',
+    description: 'ReSheet 截图工作台 · 载入、修改、重算和导出',
+    handler: resheet,
+  }), 'command:excel-resheet')
   ctx.effect(() => commands.register({
     name: 'excel-set',
     description: t('就地修改本地 Excel 文件的一个单元格（自动备份 .bak + 审计日志 + 公式体检）'),

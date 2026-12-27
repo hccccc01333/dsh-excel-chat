@@ -1,9 +1,15 @@
 import { t } from '../i18n.js';
 import { applyInPlaceEdit, revertInPlaceEdit } from '../live-edit.js';
 import { runDoctorChecks } from '../doctor.js';
-export function registerCommands(ctx) {
+export function registerCommands(ctx, resheet) {
     const commands = ctx.get('commands');
     if (commands) {
+        if (resheet)
+            ctx.effect(() => commands.register({
+                name: 'excel-resheet',
+                description: 'ReSheet 截图工作台 · 载入、修改、重算和导出',
+                handler: resheet,
+            }), 'command:excel-resheet');
         ctx.effect(() => commands.register({
             name: 'excel-set',
             description: t('就地修改本地 Excel 文件的一个单元格（自动备份 .bak + 审计日志 + 公式体检）'),

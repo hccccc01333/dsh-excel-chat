@@ -8829,6 +8829,2390 @@ window.__ModuleLoader__.load({
 				});
 			}
 		}
+		// src/client/command-remote.ts
+		/**
+		* DSH 0.3 passes the session and attachment array explicitly. The 0.2.2
+		* gateway injected the session. Older hosts returned the result directly.
+		* Select the signature before dispatch so a write is never retried.
+		*/
+		async function executeCommand(remote, line, sessionId, phasedView) {
+			const args = phasedView ? [
+				sessionId,
+				line,
+				[]
+			] : typeof remote.has === "function" ? [line, []] : [sessionId, line];
+			const outcome = await remote.execute(...args);
+			if (outcome.ok === false && outcome.error?.message) throw new Error(outcome.error.message);
+			return outcome.value?.result ?? outcome.result;
+		}
+		/** Workbench requests contain the complete table. Never replay a failed RPC as a chat command. */
+		async function runWorkbench(connection, sessionId, payload) {
+			const result = await connection.rpc.call("/api", "excelReSheet/interact", { args: {
+				agentId: sessionId,
+				rawInput: JSON.stringify(payload)
+			} }, AbortSignal.timeout(6e4));
+			if (!result.ok || !result.value?.kind) throw new Error(result.error?.message || "ReSheet RPC unavailable");
+			return result.value;
+		}
+		// src/formula.ts
+		/**
+		* Convert a column letter (A … Z, AA … XFD) to its 1-based number.
+		*
+		* Validation belongs here rather than downstream. This used to fold *any*
+		* string into a number — `columnToNumber('Sheet1')` returned 229493717 — so a
+		* model that emitted a column *name* where a letter was expected sailed past
+		* every guard and only failed much later, as `Invalid column letter: SHEESK`
+		* (the round-trip of 229493717) or, worse, as `sheet.getColumn(229493717)`
+		* allocating until the process ran out of memory. Rejecting at the boundary
+		* keeps the error next to the argument that caused it.
+		*/
+		function columnToNumber(column) {
+			if (typeof column !== "string") throw new Error(`invalid column letter: ${JSON.stringify(column)}`);
+			const normalized = column.toUpperCase();
+			if (!/^[A-Z]{1,3}$/.test(normalized)) throw new Error(`invalid column letter: ${column}`);
+			let value = 0;
+			for (const char of normalized) value = value * 26 + (char.charCodeAt(0) - 64);
+			if (value > 16384) throw new Error(`column out of range: ${column} (Excel supports A..XFD)`);
+			return value;
+		}
+		function numberToColumn(value) {
+			let result = "";
+			let n = value;
+			while (n > 0) {
+				const remainder = (n - 1) % 26;
+				result = String.fromCharCode(65 + remainder) + result;
+				n = Math.floor((n - 1) / 26);
+			}
+			return result;
+		}
+		// src/resheet/sheet.ts
+		function transcription(cell) {
+			return cell.correction?.text ?? cell.rawText;
+		}
+		function isIdentifier(title) {
+			return /^(?:编号|序号|编码|产品编号|工号|学号|id|sku)$/i.test(title.trim());
+		}
+		function headerText(sheet, index) {
+			const { headerRow, columns, cells } = sheet;
+			if (!headerRow) return "";
+			const cell = cells[(headerRow - 1) * columns + index];
+			if (!cell?.coveredBy) return cell ? transcription(cell) : "";
+			const { col, row } = position(cell.coveredBy);
+			return col === index + 1 ? transcription(cells[(row - 1) * columns + index]) : "";
+		}
+		function normalize(raw) {
+			const text = raw.trim().normalize("NFKC").replaceAll("−", "-");
+			const literal = {
+				value: raw,
+				dataType: "text",
+				decimals: 0
+			};
+			if (!text) return {
+				value: null,
+				dataType: "empty",
+				decimals: 0
+			};
+			const date = /^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?$/.exec(text);
+			if (date) {
+				const iso = `${date[1]}-${date[2].padStart(2, "0")}-${date[3].padStart(2, "0")}`;
+				const time = Date.parse(iso);
+				if (Number.isFinite(time) && new Date(time).toISOString().startsWith(iso)) return {
+					value: iso,
+					dataType: "date",
+					decimals: 0
+				};
+			}
+			const accounting = /^\(.*\)$/.test(text);
+			const parts = /^([+-]?)([¥$€£]?)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)\s*(%|万亿?元?|亿[元]?|元)?$/.exec(accounting ? text.slice(1, -1) : text);
+			if (!parts || accounting && parts[1]) return literal;
+			const [, sign, currency, digits, unit = ""] = parts;
+			const plain = digits.replaceAll(",", "");
+			if (/^0\d/.test(plain) || plain.replace(/[.]/g, "").length > 15) return literal;
+			const power = unit === "%" ? -2 : unit.startsWith("万亿") ? 12 : unit.startsWith("万") ? 4 : unit.startsWith("亿") ? 8 : 0;
+			const value = Number(plain + "e" + power) * (accounting || sign === "-" ? -1 : 1);
+			const decimals = plain.split(".")[1]?.length ?? 0;
+			return {
+				value: value || 0,
+				dataType: unit === "%" ? "percentage" : currency || unit ? "currency" : "number",
+				decimals
+			};
+		}
+		function matches(cell, result) {
+			if (typeof cell.value !== "number" || !Number.isFinite(result)) return false;
+			const scale = cell.dataType === "percentage" ? .01 : /万亿元?$/.test(transcription(cell)) ? 1e12 : /亿元?$/.test(transcription(cell)) ? 1e8 : /万元?$/.test(transcription(cell)) ? 1e4 : 1;
+			const tolerance = .5 * 10 ** -cell.decimals * scale;
+			return Math.abs(result - cell.value) < tolerance + Number.EPSILON * Math.abs(result);
+		}
+		const roles = [
+			["price", /^(单价|售价|原价|销售单价|unitprice|price)$/],
+			["qty", /^(数量|销售数量|销量|件数|qty|quantity|units)$/],
+			["sales", /^(销售额|销售收入|营收|收入|总价|金额|revenue|sales|amount)$/],
+			["unitCost", /^(单位成本|单件成本|成本单价|进价|unitcost)$/],
+			["cost", /^(总成本|销售成本|成本|totalcost|cost)$/],
+			["profit", /^(利润|毛利|净利润|profit|grossprofit)$/],
+			["margin", /^(利润率|毛利率|净利率|margin|profitmargin)$/],
+			["basePay", /^(底薪|基本工资|基本薪资|basepay)$/],
+			["bonus", /^(奖金|绩效奖金|bonus)$/],
+			["grossPay", /^(应发工资|应发合计|工资合计|grosspay)$/],
+			["discount", /^(折扣|折扣率|discount)$/],
+			["discounted", /^(折后价|折后单价|discountedprice)$/],
+			["target", /^(目标|目标值|计划|target)$/],
+			["actual", /^(实际|实际值|完成量|actual)$/],
+			["completion", /^(达成率|完成率|completion)$/],
+			["prior", /^(上期|上月|去年|prior)$/],
+			["current", /^(本期|本月|今年|current)$/],
+			["growth", /^(增长率|同比增长率|环比增长率|growth)$/],
+			["input", /^(序号|编号|编码|商品|名称|日期|id|sku|name|date|产品编号|工号|学号)$/]
+		];
+		function field(text, hint) {
+			const key = text.toLowerCase().replace(/\s|[（(].*?[）)]|[%％]/g, "");
+			return roles.find(([, re]) => re.test(key))?.[0] ?? roles.find(([role]) => role === hint)?.[0] ?? "unknown";
+		}
+		function position(address) {
+			const m = /^([A-Z]{1,3})([1-9]\d{0,5})$/.exec(address);
+			if (!m) throw new Error(`无效地址 ${address}`);
+			return {
+				col: columnToNumber(m[1]),
+				row: Number(m[2])
+			};
+		}
+		// src/resheet/arithmetic.ts
+		/** Only the local arithmetic subset can reach Excel as executable formulas. */
+		function evaluate(formula, read) {
+			const body = formula.slice(1).toUpperCase();
+			if (!formula.startsWith("=") || body.length > 180) throw new Error("无效公式");
+			const tokens = body.match(/\$?[A-Z]{1,3}\$?\d+|AVERAGE|MAX|MIN|SUM|\d+(?:\.\d+)?|[()+*/:-]/g) ?? [];
+			if (tokens.join("") !== body) throw new Error("仅支持表内四则运算和 SUM、AVERAGE、MIN、MAX");
+			let index = 0;
+			function take(token) {
+				if (tokens[index] !== token) throw new Error("公式格式错误");
+				index++;
+			}
+			function atom() {
+				const token = tokens[index++];
+				if (token === "-") return -atom();
+				if (token === "(") {
+					const value = expression();
+					take(")");
+					return value;
+				}
+				if ([
+					"SUM",
+					"AVERAGE",
+					"MAX",
+					"MIN"
+				].includes(token)) {
+					take("(");
+					const a = position(tokens[index++]?.replaceAll("$", ""));
+					take(":");
+					const b = position(tokens[index++]?.replaceAll("$", ""));
+					take(")");
+					if (a.row > b.row || a.col > b.col || (b.row - a.row + 1) * (b.col - a.col + 1) > 12e3) throw new Error("无效引用范围");
+					const values = [];
+					for (let r = a.row; r <= b.row; r++) for (let c = a.col; c <= b.col; c++) {
+						const value = read(numberToColumn(c) + r);
+						if (typeof value === "number") values.push(value);
+					}
+					if (!values.length) throw new Error("引用范围内没有数值");
+					if (token === "MIN") return Math.min(...values);
+					if (token === "MAX") return Math.max(...values);
+					return values.reduce((a, b) => a + b, 0) / (token === "AVERAGE" ? values.length : 1);
+				}
+				if (/^\d/.test(token)) return Number(token);
+				if (!token) throw new Error("公式缺少操作数");
+				const address = token.replaceAll("$", "");
+				position(address);
+				const value = read(address);
+				if (typeof value !== "number") throw new Error(`${address} 缺少数值`);
+				return value;
+			}
+			function term() {
+				let n = atom();
+				while (["*", "/"].includes(tokens[index])) {
+					const op = tokens[index++];
+					const right = atom();
+					if (op === "/" && right === 0) throw new Error("除数不能为零");
+					n = op === "*" ? n * right : n / right;
+				}
+				return n;
+			}
+			function expression() {
+				let n = term();
+				while (["+", "-"].includes(tokens[index])) n += tokens[index++] === "+" ? term() : -term();
+				return n;
+			}
+			const value = expression();
+			if (index !== tokens.length || !Number.isFinite(value)) throw new Error("无效计算结果");
+			return value || 0;
+		}
+		function calculate(sheet) {
+			const cells = new Map(sheet.cells.map((c) => [c.address, c]));
+			const active = /* @__PURE__ */ new Set();
+			const values = /* @__PURE__ */ new Map();
+			let budget = 25e4;
+			function read(address) {
+				if (--budget < 0) throw new Error("引用范围过多");
+				if (values.has(address)) return values.get(address);
+				const cell = cells.get(address);
+				if (!cell || cell.coveredBy) throw new Error(`无法引用 ${address}`);
+				if (active.has(address)) throw new Error(`循环引用 ${address}`);
+				active.add(address);
+				const value = cell.formula ? evaluate(cell.formula, read) : cell.value;
+				active.delete(address);
+				values.set(address, value);
+				return value;
+			}
+			for (const cell of cells.values()) if (!cell.coveredBy) read(cell.address);
+			for (const cell of cells.values()) if (cell.formula) cell.value = values.get(cell.address);
+		}
+		// src/resheet/inference.ts
+		const rules = [
+			[
+				"grossPay",
+				"basePay",
+				"+",
+				"bonus"
+			],
+			[
+				"discounted",
+				"price",
+				"*",
+				"discount"
+			],
+			[
+				"sales",
+				"price",
+				"*",
+				"qty"
+			],
+			[
+				"cost",
+				"unitCost",
+				"*",
+				"qty"
+			],
+			[
+				"profit",
+				"sales",
+				"-",
+				"cost"
+			],
+			[
+				"margin",
+				"profit",
+				"/",
+				"sales"
+			],
+			[
+				"completion",
+				"actual",
+				"/",
+				"target"
+			],
+			[
+				"growth",
+				"current",
+				"growth",
+				"prior"
+			]
+		];
+		const inputs = [
+			"basePay",
+			"bonus",
+			"discount",
+			"price",
+			"qty",
+			"unitCost",
+			"input",
+			"prior",
+			"current",
+			"target",
+			"actual"
+		];
+		const aggregates = {
+			合计: "SUM",
+			总计: "SUM",
+			小计: "SUM",
+			平均: "AVERAGE",
+			平均值: "AVERAGE",
+			最大值: "MAX",
+			最小值: "MIN",
+			total: "SUM",
+			sum: "SUM",
+			average: "AVERAGE",
+			max: "MAX",
+			min: "MIN"
+		};
+		function isSummary(text) {
+			return Object.hasOwn(aggregates, text.trim().toLowerCase());
+		}
+		function unit(header) {
+			const suffix = header.match(/[（(](万亿|亿|万)元[）)]/)?.[1];
+			return suffix === "万亿" ? 1e12 : suffix === "亿" ? 1e8 : suffix === "万" ? 1e4 : 1;
+		}
+		const column = (c) => numberToColumn(c + 1);
+		function binary(a, op, b) {
+			return op === "growth" ? `(${a}-${b})/${b}` : a + op + b;
+		}
+		function compute(a, op, b) {
+			switch (op) {
+				case "+": return a + b;
+				case "-": return a - b;
+				case "*": return a * b;
+				case "/": return a / b;
+				case "growth": return (a - b) / b;
+			}
+		}
+		/** Score is a ranking heuristic. Only unique, semantically directed and tested patterns are installed. */
+		function inferFormulas(sheet) {
+			const at = (r, c) => sheet.cells[(r - 1) * sheet.columns + c];
+			const header = (c) => headerText(sheet, c) || column(c);
+			const scales = sheet.fields.map((_, c) => {
+				const scale = unit(header(c));
+				if (scale === 1) return 1;
+				for (let r = sheet.headerRow + 1; r <= sheet.rows; r++) if (/[亿万]元?$/.test(transcription(at(r, c)).trim())) return 1;
+				return scale;
+			});
+			const flagged = new Set(sheet.warnings.map((w) => w.address));
+			const data = [];
+			const summaries = /* @__PURE__ */ new Map();
+			for (let r = sheet.headerRow + 1; r <= sheet.rows; r++) {
+				const key = transcription(at(r, 0)).trim().toLowerCase();
+				if (isSummary(key)) summaries.set(r, aggregates[key]);
+				else data.push(r);
+			}
+			const cells = new Map(sheet.cells.map((cell) => [cell.address, cell]));
+			const numeric = sheet.fields.map((_, i) => i).filter((c) => data.some((r) => typeof at(r, c).value === "number"));
+			const pending = [];
+			const ratios = /* @__PURE__ */ new Map();
+			const operand = (c, r) => scales[c] === 1 ? column(c) + r : `(${column(c)}${r}*${scales[c]})`;
+			const byTarget = /* @__PURE__ */ new Map();
+			const upstream = /* @__PURE__ */ new Set();
+			for (const target of numeric) {
+				if (inputs.includes(sheet.fields[target])) continue;
+				const candidates = [];
+				const others = numeric.filter((c) => c !== target);
+				const samples = data.filter((r) => typeof at(r, target).value === "number");
+				if (!samples.length) continue;
+				for (const a of others) for (const b of others) {
+					if (a === b) continue;
+					for (const op of [
+						"*",
+						"+",
+						"-",
+						"/",
+						"growth"
+					]) {
+						if ((op === "*" || op === "+") && a > b) continue;
+						const directed = rules.some(([out, left, operation, right]) => out === sheet.fields[target] && operation === op && (left === sheet.fields[a] && right === sheet.fields[b] || (op === "*" || op === "+") && left === sheet.fields[b] && right === sheet.fields[a]));
+						if (!directed && numeric.length > 16 && (Math.abs(a - target) > 4 || Math.abs(b - target) > 4)) continue;
+						const conflicts = [];
+						const observations = /* @__PURE__ */ new Set();
+						let tested = 0;
+						for (const r of samples) {
+							const x = at(r, a).value, y = at(r, b).value;
+							if (typeof x !== "number" || typeof y !== "number") continue;
+							const result = compute(x * scales[a], op, y * scales[b]) / scales[target];
+							tested++;
+							if (matches(at(r, target), result)) observations.add(`${x},${y}`);
+							else conflicts.push(at(r, target).address);
+						}
+						const matched = tested - conflicts.length;
+						if (!matched || matched / tested < (directed ? .6 : .8) || !directed && matched < 2) continue;
+						const accuracy = matched / tested;
+						const coverage = matched / samples.length;
+						const forward = a < target && b < target;
+						const score = .4 * accuracy + .2 * (directed ? 1 : .35) + .15 * coverage + .15 * (directed || forward ? 1 : .3) + .1 * (op === "growth" ? .9 : 1);
+						if (score < .6) continue;
+						const expressions = {};
+						for (const r of samples) if (typeof at(r, a).value === "number" && typeof at(r, b).value === "number") {
+							const expression = binary(operand(a, r), op, operand(b, r));
+							expressions[at(r, target).address] = scales[target] !== 1 ? `=(${expression})/${scales[target]}` : "=" + expression;
+						}
+						if (directed) {
+							upstream.add(a);
+							upstream.add(b);
+						}
+						candidates.push({
+							target: column(target),
+							label: binary(header(a), op, header(b)),
+							directed,
+							ratio: directed && (op === "/" || op === "growth") ? [
+								a,
+								b,
+								op
+							] : void 0,
+							independent: observations.size >= 3,
+							score: Math.round(score * 1e3) / 1e3,
+							matched,
+							tested,
+							conflicts,
+							expressions
+						});
+					}
+				}
+				candidates.sort((left, right) => Number(right.directed) - Number(left.directed) || right.score - left.score);
+				if (candidates.length) byTarget.set(target, candidates);
+			}
+			for (const [target, candidates] of byTarget) {
+				const best = candidates[0];
+				if (!best.directed && upstream.has(target)) continue;
+				sheet.formulas.push(...candidates.slice(0, 3).map(({ directed, independent, ratio, ...entry }) => entry));
+				const unique = !candidates.slice(1).some((c) => c.directed === best.directed && c.score >= best.score - .025);
+				if (best.ratio && unique && best.independent && !best.conflicts.length && best.score >= .95) ratios.set(target, best.ratio);
+				for (const [id, formula] of Object.entries(best.expressions)) {
+					const cell = cells.get(id);
+					cell.inferredFormula = formula;
+					cell.status = best.conflicts.includes(id) ? "conflict" : "pending";
+					if (cell.status === "pending" && best.directed && best.independent && unique && best.score >= .95) pending.push({
+						cell,
+						formula
+					});
+				}
+			}
+			let start = sheet.headerRow + 1;
+			const subtotals = [];
+			for (const [row, func] of summaries) {
+				const key = transcription(at(row, 0)).trim();
+				if (key === "小计") subtotals.push(row);
+				if (func === "SUM" && key !== "小计" && subtotals.length > 1 && start === row) {
+					for (const c of numeric) {
+						const cell = at(row, c);
+						const parts = subtotals.map((r) => at(r, c));
+						if (typeof cell.value !== "number" || !parts.every((part) => part.inferredFormula?.startsWith("=SUM("))) continue;
+						const formula = "=" + parts.map((part) => part.address).join("+");
+						if (formula.length > 180) continue;
+						const valid = matches(cell, evaluate(formula, (id) => cells.get(id).value));
+						cell.inferredFormula = formula;
+						cell.status = valid ? "pending" : "conflict";
+						sheet.formulas.push({
+							target: cell.address,
+							label: formula.slice(1),
+							score: valid ? .9 : .6,
+							matched: Number(valid),
+							tested: 1,
+							conflicts: valid ? [] : [cell.address],
+							expressions: { [cell.address]: formula }
+						});
+						if (valid) pending.push({
+							cell,
+							formula
+						});
+					}
+					subtotals.length = 0;
+				}
+				if (row - start >= 1 && (start === sheet.headerRow + 1 || key === "小计")) for (const c of numeric) {
+					const cell = at(row, c);
+					if (typeof cell.value !== "number") continue;
+					let end = row - 1;
+					while (end >= start && summaries.has(end)) end--;
+					if (end < start) continue;
+					const expression = `=${func}(${column(c)}${start}:${column(c)}${end})`;
+					let count = 0;
+					for (let r = start; r <= end; r++) if (typeof at(r, c).value === "number") count++;
+					if (!count) continue;
+					const valid = matches(cell, evaluate(expression, (id) => cells.get(id).value));
+					if (func === "SUM" && [
+						"price",
+						"discount",
+						"discounted",
+						"unitCost",
+						"margin",
+						"growth",
+						"completion"
+					].includes(sheet.fields[c])) continue;
+					cell.inferredFormula = expression;
+					cell.status = valid ? "pending" : "conflict";
+					sheet.formulas.push({
+						target: cell.address,
+						label: expression.slice(1),
+						score: valid ? .9 : .6,
+						matched: Number(valid),
+						tested: 1,
+						conflicts: valid ? [] : [cell.address],
+						expressions: { [cell.address]: expression }
+					});
+					if (valid && count >= 3 && count === end - start + 1) pending.push({
+						cell,
+						formula: expression
+					});
+				}
+				if (key === "小计") start = row + 1;
+				else if (row < sheet.rows && !summaries.has(row + 1)) start = row + 1;
+			}
+			const totals = new Set(pending.map((p) => p.cell.address));
+			for (const [row, func] of summaries) {
+				if (func !== "SUM") continue;
+				for (const [target, [a, b, op]] of ratios) {
+					const cell = at(row, target);
+					if (typeof cell.value !== "number" || scales[target] !== 1 || !totals.has(at(row, a).address) || !totals.has(at(row, b).address) || at(row, b).value === 0) continue;
+					const formula = "=" + binary(operand(a, row), op, operand(b, row));
+					const valid = matches(cell, evaluate(formula, (id) => cells.get(id).value));
+					cell.inferredFormula = formula;
+					cell.status = valid ? "pending" : "conflict";
+					sheet.formulas.push({
+						target: cell.address,
+						label: binary(header(a), op, header(b)),
+						score: valid ? .9 : .6,
+						matched: Number(valid),
+						tested: 1,
+						conflicts: valid ? [] : [cell.address],
+						expressions: { [cell.address]: formula }
+					});
+					if (valid) pending.push({
+						cell,
+						formula
+					});
+				}
+			}
+			const scheduled = new Map(pending.map((p) => [p.cell.address, p]));
+			const visiting = /* @__PURE__ */ new Set();
+			function verify(id) {
+				const cell = cells.get(id);
+				if (flagged.has(id) || cell.status === "conflict" || visiting.has(id)) throw new Error("需要复核");
+				const entry = scheduled.get(id);
+				if (entry) {
+					visiting.add(id);
+					try {
+						const result = evaluate(entry.formula, verify);
+						if (matches(cell, result)) {
+							cell.formula = entry.formula;
+							cell.value = result;
+							cell.status = "verified";
+						}
+					} finally {
+						scheduled.delete(id);
+						visiting.delete(id);
+					}
+				}
+				if (cell.status === "pending") throw new Error("上游公式待确认");
+				return cell.value;
+			}
+			for (const { cell } of pending) try {
+				verify(cell.address);
+			} catch {}
+			calculate(sheet);
+			return sheet;
+		}
+		// src/resheet/calculate.ts
+		/** Reconstruct from the confirmed screenshot, never from formula caches or
+		* scenario values. Explicit overrides are replayed after numeric verification. */
+		function rebuild(sheet) {
+			const overrides = /* @__PURE__ */ new Map();
+			const corrected = /* @__PURE__ */ new Set();
+			const codes = sheet.fields.map((_, index) => {
+				const title = headerText(sheet, index);
+				const leaf = sheet.cells[(sheet.headerRow - 1) * sheet.columns + index];
+				if ((leaf?.coveredBy ? sheet.cells.find((c) => c.address === leaf.coveredBy) : leaf)?.correction) sheet.fields[index] = field(title);
+				return isIdentifier(title);
+			});
+			for (const cell of sheet.cells) {
+				const { address, edited, value, dataType, decimals, formula } = cell;
+				if (cell.status === "user_confirmed") overrides.set(address, {
+					edited,
+					value,
+					dataType,
+					decimals,
+					formula,
+					status: "user_confirmed"
+				});
+				const text = transcription(cell);
+				const { row, col } = position(address);
+				Object.assign(cell, normalize(text));
+				if (row > sheet.headerRow && codes[col - 1] && text) {
+					cell.value = text;
+					cell.dataType = "text";
+				}
+				delete cell.formula;
+				delete cell.inferredFormula;
+				delete cell.edited;
+				cell.status = "recognized";
+				if (cell.correction) {
+					corrected.add(address);
+					cell.edited = text;
+				}
+			}
+			sheet.warnings = sheet.warnings.filter((w) => !corrected.has(w.address));
+			sheet.formulas = [];
+			if (!sheet.inferenceDisabled) inferFormulas(sheet);
+			for (const cell of sheet.cells) {
+				const pinned = overrides.get(cell.address);
+				if (pinned) Object.assign(cell, pinned);
+			}
+			calculate(sheet);
+			return sheet;
+		}
+		/** Work on a copy. Failed verification, including downstream division by zero, aborts the entire batch. */
+		function changeSheet(sheet, changes) {
+			if (!Array.isArray(changes) || changes.length > sheet.cells.length) throw new Error("无效修改列表");
+			const next = structuredClone(sheet);
+			const cells = new Map(next.cells.map((c) => [c.address, c]));
+			const corrections = changes.filter((c) => [
+				"correct",
+				"verify",
+				"review",
+				"enhanced"
+			].includes(c.action ?? ""));
+			if (corrections.length) {
+				if (corrections.length !== changes.length) throw new Error("请将校对与试算分开提交");
+				const seen = /* @__PURE__ */ new Set();
+				for (const { address, action, value } of corrections) {
+					const cell = cells.get(address);
+					if (!cell || cell.coveredBy || seen.has(address)) throw new Error("无效或重复的校对地址 " + address);
+					seen.add(address);
+					if (action !== "correct" && action !== "verify" && action !== "review" && action !== "enhanced") throw new Error("无效校对操作");
+					const text = action === "correct" ? value : action === "verify" ? cell.rawText : cell.ocr?.[action];
+					if (typeof text !== "string" || text.length > 4096) throw new Error("无效或缺少校对读数 " + address);
+					cell.correction = {
+						text,
+						via: action
+					};
+				}
+				return rebuild(next);
+			}
+			function confirm(cell, formula) {
+				if (formula) cell.formula = formula;
+				else delete cell.formula;
+				cell.status = "user_confirmed";
+			}
+			for (const change of changes) {
+				const cell = cells.get(change.address);
+				if (!cell || cell.coveredBy) throw new Error(`无效单元格 ${change.address}`);
+				if (change.action === "keep") {
+					const { col, row } = position(cell.address);
+					const original = normalize(cell.rawText);
+					if (cell.rawText && row > sheet.headerRow && isIdentifier(headerText(sheet, col - 1))) {
+						original.dataType = "text";
+						original.value = cell.rawText;
+					}
+					Object.assign(cell, original, { edited: cell.rawText });
+					confirm(cell);
+				} else if (change.action === "accept" || change.action === "column") {
+					const group = change.candidate === void 0 ? next.formulas.find((g) => g.expressions[cell.address]) : next.formulas[change.candidate];
+					if (!group?.expressions[cell.address]) throw new Error("没有可用的候选公式");
+					for (const [id, formula] of Object.entries(group.expressions)) {
+						const target = cells.get(id);
+						if (change.action === "column") {
+							if (group.conflicts.includes(id) || target.status === "conflict" || target.status === "user_confirmed") continue;
+						} else if (id !== cell.address) continue;
+						confirm(target, formula);
+						target.edited = formula;
+					}
+				} else if (change.action === void 0 && typeof change.value === "string" && change.value.length <= 4096) {
+					const input = change.value;
+					const formula = input.startsWith("=") ? input.toUpperCase() : void 0;
+					if (!formula) Object.assign(cell, normalize(input));
+					else if (typeof cell.value !== "number") cell.dataType = "number";
+					cell.edited = input;
+					confirm(cell, formula);
+				} else throw new Error("请输入新值或选择候选公式");
+			}
+			calculate(next);
+			return next;
+		}
+		// src/client/locale.ts
+		/**
+		* Client-side copy for the excel_* tool cards.
+		*
+		* DSH's Web GUI has its own locale preference (Settings → General). The Host
+		* tool output is translated by the plugin's `language` config, while the card
+		* chrome is translated here so a card never mixes a Chinese heading with an
+		* English conversation. The two settings are independent on purpose.
+		*/
+		const LOCALE_NS = "dsh-excel-chat";
+		let translate = (key) => key;
+		/** Bound once in apply(); a late-arriving locale register keeps this identity. */
+		function setTranslator(next) {
+			translate = next ?? ((key) => key);
+		}
+		function t(key, params) {
+			return translate(key, params);
+		}
+		const LOCALE_DICTS = {
+			zh: {
+				rsLanguage: "zh",
+				rsSummary: "{rows} 行 × {columns} 列 · {count} 个公式 · {conflicts} 处冲突",
+				rsSnapshot: "调用时 · ",
+				rsPreview: "本次试算未保存，下方显示当前工作表。",
+				rsStitched: "已拼接 {parts} 张原图，调用视觉模型 {calls} 次。选中单元格可定位到对应截图。",
+				rsSegments: "已拼接 {parts} 段，调用视觉模型 {calls} 次。在公式栏左侧输入地址，回车定位。",
+				"能力清单": "能力清单",
+				"workbench": "工作台",
+				"nActions": "{count} 项可执行",
+				"sheets": "工作表",
+				"alerts": "重点",
+				"warns": "提醒",
+				"infos": "信息",
+				"fillComposer": "填入对话",
+				"filled": "✓ 已填入",
+				"filledTip": "✓ 已填入输入框",
+				"menuNote": "直接回复编号，或把示例话术发给我即可；做完不满意可以用 excel_undo 回滚。",
+				"dataInsight": "数据洞察",
+				"insight": "数据洞察",
+				"findings": "{sheet} · {count} 条发现",
+				"nextSteps": "建议下一步",
+				"noFindings": "未发现问题。",
+				"formulaHealth": "公式体检",
+				"autofix": "公式体检与自动修复",
+				"healthScore": "健康分 {score}",
+				"fixedCount": "修复 {count} 处",
+				"beforeAnomalies": "修复前异常",
+				"afterAnomalies": "修复后异常",
+				"consistent": "✓ 公式一致",
+				"cell": "单元格",
+				"before": "修复前",
+				"after": "修复后",
+				"formulaKind": "公式",
+				"open": "打开",
+				"result": "结果",
+				"fullscreen": "全屏查看",
+				"exitFullscreen": "退出全屏（Esc）",
+				"sheetCount": "{count} 个工作表",
+				"editable": "可直接编辑",
+				"inlineSave": "改完回车：变更会通过对话让 agent 执行 set 并重新预览",
+				"inPlaceSave": "改完回车 = 就地保存本地文件（自动备份 .bak，可撤销）",
+				"undo": "撤销本次修改",
+				"saveFailed": "保存失败：{message}",
+				"rolledBack": "已回滚：{message}",
+				"rollbackFailed": "回滚失败：{message}",
+				"gridTruncatedInline": "表格较大：已显示前 {rows} 行 × {cols} 列，点「全屏」可看更多（{fullRows} 行 × {fullCols} 列）",
+				"gridTruncatedFull": "表格较大：已显示前 {rows} 行 × {cols} 列，已达全屏显示上限",
+				"gridInitFailed": "网格初始化失败：{message}",
+				"sheetMismatch": "当前工作表无法对应到文件里的表（可能被改名或新建），改动未提交；请切回原有工作表。",
+				"setInstruction": "请把 {cell} 的值改成 {value}，用 excel_operate 的 set 执行，完成后用 excel_read 重新预览并回复“完成”。",
+				"savedInPlace": "已就地保存：{message}",
+				"unknownError": "未知错误",
+				"commandNotReady": "命令服务未就绪",
+				"commandUnexpected": "命令服务返回了意外的结果",
+				"find": "查找",
+				"nMatches": "{count} 处匹配",
+				"sheetsSearched": "扫描 {count} 个工作表",
+				"cellsSearched": "扫描 {count} 个单元格",
+				"truncated": "仅显示前 {count} 条（共 {total} 条）",
+				"sheetCol": "工作表",
+				"cellCol": "单元格",
+				"valueCol": "值",
+				"formulaCol": "公式",
+				"matchedCol": "命中",
+				"noMatches": "没有找到匹配项",
+				"excelRead": "Excel 读取",
+				"excelPreview": "Excel 预览",
+				"tableSummary": "{sheet} · {rows} 行 × {cols} 列 · {formulas} 个公式",
+				"rawResult": "文本结果",
+				"menuSummary": "{count} 项可执行",
+				"insightSummary": "{alerts} 重点 · {warns} 提醒 · {infos} 信息",
+				"profile": "结构画像",
+				"profileEmpty": "没有可展示的表结构",
+				"profileSummary": "{sheet} · {rows} 行 × {cols} 列 · {formulas} 个公式",
+				"moreSheets": "另有 {count} 个工作表",
+				"profileSheetMeta": "{rows} 行 × {cols} 列 · 表头第 {row} 行 · {formulas} 个公式",
+				"profileSheetMetaNoHeader": "{rows} 行 × {cols} 列 · 未识别表头 · {formulas} 个公式",
+				"profileNoColumns": "没有可展示的列",
+				"profileCol": "列",
+				"profileHeader": "表头",
+				"profileType": "类型",
+				"profileNonEmpty": "非空",
+				"profileMissing": "缺失",
+				"profileUnique": "唯一",
+				"profileSample": "范围 / 样例",
+				"profileMoreColumns": "另有 {count} 列未显示",
+				"dtype_string": "文本",
+				"dtype_number": "数字",
+				"dtype_date": "日期",
+				"dtype_boolean": "布尔",
+				"dtype_mixed": "混合",
+				"dtype_empty": "空",
+				"dtype_unknown": "未知",
+				"semanticProfile": "语义画像",
+				"semanticSummary": "{sheet} · 粒度 {grain} · {measures} 指标",
+				"semanticEmpty": "没有可展示的语义画像",
+				"grainLabel": "粒度",
+				"derivedMetrics": "派生指标",
+				"joinKeys": "关联键",
+				"noJoinKeys": "未发现跨表关联键",
+				"roleTime": "时间",
+				"roleDimension": "维度",
+				"roleMeasure": "指标",
+				"roleId": "标识",
+				"roleUnknown": "未分类",
+				"formulaErrorsSummary": "{errors} 个错误 · {anomalies} 处异常",
+				"formulaAnomaliesSummary": "{count} 处异常",
+				"noFormulaAnomalies": "未发现公式异常",
+				"formulaCountBadge": "{count} 个公式",
+				"cyclesFound": "{count} 处循环引用",
+				"expectedActual": "期望 → 实际",
+				"moreAnomalies": "另有 {count} 条异常未显示",
+				"dependencyTrace": "依赖追踪",
+				"traceSummary": "{cell} · 上游 {up} · 下游 {down}",
+				"traceDepth": "第 {depth} 层",
+				"traceDepthTruncated": "已到深度上限",
+				"traceTruncated": "仅显示前 {count} 个节点（共 {total} 个）",
+				"precedents": "引用（上游）",
+				"dependents": "被引用（下游）",
+				"noPrecedents": "没有上游引用",
+				"noDependents": "没有下游引用",
+				"originCell": "起点单元格",
+				"workbookDiff": "工作簿对比",
+				"diffSame": "内容一致",
+				"diffSummary": "+{added} 新增 · -{removed} 删除 · ~{changed} 修改",
+				"nDiffs": "{count} 处差异",
+				"kindAdded": "新增",
+				"kindRemoved": "删除",
+				"kindChanged": "修改",
+				"diffKind": "变更",
+				"moreDiffs": "仅显示前 {count} 条（共 {total} 条）",
+				"workbookDiffEmpty": "两个工作簿的单元格内容完全一致"
+			},
+			en: {
+				rsLanguage: "en",
+				rsSummary: "{rows} rows × {columns} cols · {count} formulas · {conflicts} mismatches",
+				rsSnapshot: "At tool call · ",
+				rsPreview: "What-if preview only. The current sheet is shown below.",
+				rsStitched: "Joined {parts} images with {calls} vision requests. Select a cell to locate its screenshot.",
+				rsSegments: "Joined {parts} sections with {calls} vision requests. Enter a cell address to the left of the formula bar and press Enter.",
+				"能力清单": "Capability menu",
+				"workbench": "Workbench",
+				"nActions": "{count} ready to run",
+				"sheets": "Sheets",
+				"alerts": "Critical",
+				"warns": "Warnings",
+				"infos": "Info",
+				"fillComposer": "Use in chat",
+				"filled": "✓ Added",
+				"filledTip": "✓ Added to the composer",
+				"menuNote": "Reply with a number or send an example; excel_undo rolls a change back.",
+				"dataInsight": "Data insight",
+				"insight": "Data insight",
+				"findings": "{sheet} · {count} findings",
+				"nextSteps": "Suggested next steps",
+				"noFindings": "No issues found.",
+				"formulaHealth": "Formula health",
+				"autofix": "Formula health & auto-repair",
+				"healthScore": "Health {score}",
+				"fixedCount": "{count} fixed",
+				"beforeAnomalies": "Before",
+				"afterAnomalies": "After",
+				"consistent": "✓ Formulas agree",
+				"cell": "Cell",
+				"before": "Before",
+				"after": "After",
+				"formulaKind": "formula",
+				"open": "Open",
+				"result": "Result",
+				"fullscreen": "Full screen",
+				"exitFullscreen": "Exit full screen (Esc)",
+				"sheetCount": "{count} sheets",
+				"editable": "Editable inline",
+				"inlineSave": "Enter after an edit sends the change to the agent to apply and re-preview",
+				"inPlaceSave": "Enter after an edit saves the file in place (.bak kept; reversible)",
+				"undo": "Undo last edit",
+				"saveFailed": "Save failed: {message}",
+				"rolledBack": "Rolled back: {message}",
+				"rollbackFailed": "Rollback failed: {message}",
+				"gridTruncatedInline": "Large sheet: showing the first {rows} rows × {cols} columns; use Full screen for up to {fullRows} × {fullCols}",
+				"gridTruncatedFull": "Large sheet: showing the first {rows} rows × {cols} columns (full-screen limit)",
+				"gridInitFailed": "Grid failed to start: {message}",
+				"sheetMismatch": "The active sheet cannot be matched to a sheet in the file (renamed or added); edit not submitted. Switch back to the original sheet.",
+				"setInstruction": "Change the value of {cell} to {value} with excel_operate set, then re-preview with excel_read and reply \"done\".",
+				"savedInPlace": "Saved in place: {message}",
+				"unknownError": "unknown error",
+				"commandNotReady": "Command service is not ready",
+				"commandUnexpected": "The command service returned an unexpected result",
+				"find": "Find",
+				"nMatches": "{count} matches",
+				"sheetsSearched": "{count} sheets scanned",
+				"cellsSearched": "{count} cells scanned",
+				"truncated": "Showing the first {count} of {total}",
+				"sheetCol": "Sheet",
+				"cellCol": "Cell",
+				"valueCol": "Value",
+				"formulaCol": "Formula",
+				"matchedCol": "Match",
+				"noMatches": "No matches found",
+				"excelRead": "Excel read",
+				"excelPreview": "Excel preview",
+				"tableSummary": "{sheet} · {rows} rows × {cols} columns · {formulas} formulas",
+				"rawResult": "Text result",
+				"menuSummary": "{count} actions",
+				"insightSummary": "{alerts} critical · {warns} warnings · {infos} info",
+				"profile": "Structure profile",
+				"profileEmpty": "No sheet structure to show",
+				"profileSummary": "{sheet} · {rows} rows × {cols} columns · {formulas} formulas",
+				"moreSheets": "{count} more sheets",
+				"profileSheetMeta": "{rows} rows × {cols} columns · header row {row} · {formulas} formulas",
+				"profileSheetMetaNoHeader": "{rows} rows × {cols} columns · no header row detected · {formulas} formulas",
+				"profileNoColumns": "No columns to show",
+				"profileCol": "Col",
+				"profileHeader": "Header",
+				"profileType": "Type",
+				"profileNonEmpty": "Non-empty",
+				"profileMissing": "Missing",
+				"profileUnique": "Unique",
+				"profileSample": "Range / sample",
+				"profileMoreColumns": "{count} more columns not shown",
+				"dtype_string": "Text",
+				"dtype_number": "Number",
+				"dtype_date": "Date",
+				"dtype_boolean": "Boolean",
+				"dtype_mixed": "Mixed",
+				"dtype_empty": "Empty",
+				"dtype_unknown": "Unknown",
+				"semanticProfile": "Semantic profile",
+				"semanticSummary": "{sheet} · grain {grain} · {measures} measures",
+				"semanticEmpty": "No semantic profile to show",
+				"grainLabel": "Grain",
+				"derivedMetrics": "Derived metrics",
+				"joinKeys": "Join keys",
+				"noJoinKeys": "No cross-sheet join keys",
+				"roleTime": "Time",
+				"roleDimension": "Dimension",
+				"roleMeasure": "Measure",
+				"roleId": "ID",
+				"roleUnknown": "Unknown",
+				"formulaErrorsSummary": "{errors} errors · {anomalies} anomalies",
+				"formulaAnomaliesSummary": "{count} anomalies",
+				"noFormulaAnomalies": "No formula anomalies",
+				"formulaCountBadge": "{count} formulas",
+				"cyclesFound": "{count} circular references",
+				"expectedActual": "Expected → actual",
+				"moreAnomalies": "{count} more anomalies not shown",
+				"dependencyTrace": "Dependency trace",
+				"traceSummary": "{cell} · up {up} · down {down}",
+				"traceDepth": "depth {depth}",
+				"traceDepthTruncated": "Depth limit reached",
+				"traceTruncated": "Showing first {count} of {total} nodes",
+				"precedents": "Precedents",
+				"dependents": "Dependents",
+				"noPrecedents": "No precedents",
+				"noDependents": "No dependents",
+				"originCell": "Origin cell",
+				"workbookDiff": "Workbook diff",
+				"diffSame": "No differences",
+				"diffSummary": "+{added} added · -{removed} removed · ~{changed} changed",
+				"nDiffs": "{count} differences",
+				"kindAdded": "Added",
+				"kindRemoved": "Removed",
+				"kindChanged": "Changed",
+				"diffKind": "Change",
+				"moreDiffs": "Showing first {count} of {total}",
+				"workbookDiffEmpty": "Cell content is identical in both workbooks"
+			}
+		};
+		// src/resheet/simulation.ts
+		function at(sheet, row, index) {
+			return sheet.cells[(row - 1) * sheet.columns + index];
+		}
+		function buildCalculator(sheet) {
+			const flagged = new Set(sheet.warnings.map((w) => w.address));
+			const rows = [], excluded = [];
+			let inputCols, outputCols;
+			const intersect = (a, b) => a ? new Set([...a].filter((c) => b.has(c))) : b;
+			for (let row = sheet.headerRow + 1; row <= sheet.rows; row++) {
+				if (isSummary(transcription(at(sheet, row, 0)))) continue;
+				const cells = sheet.cells.slice((row - 1) * sheet.columns, row * sheet.columns);
+				if (!cells.some((c) => typeof c.value === "number")) continue;
+				const operands = /* @__PURE__ */ new Set(), results = /* @__PURE__ */ new Set();
+				let unsafe = cells.some((c) => c.status === "pending" || c.status === "conflict" || flagged.has(c.address) && c.status !== "user_confirmed");
+				if (!unsafe) cells.forEach((cell, index) => {
+					if (!cell.formula) return;
+					const refs = /* @__PURE__ */ new Set();
+					evaluate(cell.formula, (address) => {
+						const p = position(address);
+						if (p.row !== row) unsafe = true;
+						refs.add(p.col - 1);
+						return at(sheet, p.row, p.col - 1).value;
+					});
+					if (!refs.size) return;
+					results.add(index);
+					for (const c of refs) {
+						const input = cells[c];
+						if (input && !input.formula && !input.inferredFormula && !input.coveredBy && typeof input.value === "number" && !/^(编号|序号|编码|产品编号|工号|学号|id|sku|日期|date|手机号|电话)$/i.test(headerText(sheet, c).trim())) operands.add(c);
+					}
+				});
+				if (unsafe || !operands.size) {
+					excluded.push(row);
+					continue;
+				}
+				rows.push(row);
+				inputCols = intersect(inputCols, operands);
+				outputCols = intersect(outputCols, results);
+			}
+			function describe(cols) {
+				return [...cols ?? []].sort((a, b) => a - b).flatMap((index) => {
+					const column = numberToColumn(index + 1);
+					const percentage = at(sheet, rows[0], index).dataType === "percentage";
+					if (rows.some((r) => at(sheet, r, index).dataType === "percentage" !== percentage)) return [];
+					return [{
+						index,
+						column,
+						label: headerText(sheet, index) || column,
+						field: sheet.fields[index],
+						percentage
+					}];
+				});
+			}
+			return {
+				rows,
+				excluded,
+				inputs: describe(inputCols),
+				outputs: describe(outputCols)
+			};
+		}
+		function adjustedText(cell, value) {
+			if (!Number.isFinite(value)) throw new Error("调整结果超过支持的数值范围");
+			const source = (cell.edited ?? cell.rawText).trim().normalize("NFKC").replace(/\)$/, "");
+			const suffix = source.match(/(万亿?元?|亿元?|元|%)$/)?.[1] ?? "";
+			const prefix = source.match(/[¥$€£]/)?.[0] ?? "";
+			const scale = suffix === "%" ? .01 : suffix.startsWith("万亿") ? 1e12 : suffix.startsWith("万") ? 1e4 : suffix.startsWith("亿") ? 1e8 : 1;
+			const magnitude = Number((Math.abs(value) / scale).toPrecision(15));
+			const digits = String(magnitude);
+			if (digits.includes("e") || !Number.isFinite(magnitude)) throw new Error("调整结果超过支持的数值范围");
+			const decimals = Math.max(cell.decimals, digits.split(".")[1]?.length ?? 0);
+			const text = (value < 0 ? "-" : "") + prefix + magnitude.toFixed(Math.min(100, decimals)) + suffix;
+			const parsed = normalize(text).value;
+			if (typeof parsed !== "number" || Math.abs(parsed - value) > Math.abs(value) * 1e-14) throw new Error("调整结果超过支持的数值精度");
+			return text;
+		}
+		function measure(sheet, next, plan, rows, single) {
+			return plan.outputs.map((output) => {
+				const { column, index, label, field, percentage } = output;
+				const weight = field === "margin" ? "sales" : field === "completion" ? "target" : field === "growth" ? "prior" : void 0;
+				const denominator = weight ? sheet.fields.indexOf(weight) : -1;
+				const weighted = denominator >= 0 && rows.every((r) => {
+					const c = at(sheet, r, index);
+					const divisor = numberToColumn(denominator + 1) + r;
+					return c.formula === c.inferredFormula && typeof at(sheet, r, denominator).value === "number" && (c.formula?.endsWith("/" + divisor) || c.formula?.includes("/(" + divisor + "*"));
+				});
+				const method = single ? "value" : weighted ? "weighted" : percentage || weight || field === "discounted" ? "average" : "sum";
+				function total(source) {
+					let sum = 0, weights = 0;
+					for (const row of rows) {
+						const w = method === "weighted" ? Number(at(source, row, denominator).value) : 1;
+						sum += Number(at(source, row, index).value) * w;
+						weights += w;
+					}
+					const result = method === "sum" ? sum : sum / weights;
+					if (!Number.isFinite(result)) throw new Error(label + " 无法汇总，请检查分母或选择单行试算");
+					return result;
+				}
+				const before = total(sheet), after = total(next);
+				const delta = after - before;
+				if (!Number.isFinite(delta)) throw new Error("变化量超出支持的数值范围");
+				return {
+					column,
+					label,
+					percentage,
+					method,
+					before,
+					after,
+					delta
+				};
+			});
+		}
+		/** Always calculate from the supplied revision. The workbench only sends
+		* the parameters to the host, which rediscovers and validates all inputs. */
+		function simulate(sheet, scenario, plan = buildCalculator(sheet)) {
+			if (!scenario || !Array.isArray(scenario.adjustments) || scenario.adjustments.length > plan.inputs.length || !plan.inputs.length || !plan.outputs.length) throw new Error("没有匹配的可调输入，请先核对表格公式");
+			const { row, adjustments } = scenario;
+			if (row !== void 0 && !plan.rows.includes(row)) throw new Error("仅支持已核对的公式明细行");
+			const rows = row === void 0 ? plan.rows : [row];
+			const seen = /* @__PURE__ */ new Set();
+			const changes = [];
+			for (const adjustment of adjustments) {
+				const { column, value, factor } = adjustment;
+				const input = plan.inputs.find((v) => v.column === column?.toUpperCase());
+				if (!input || seen.has(input.column)) throw new Error("请为每个原始输入列指定一次调整");
+				seen.add(input.column);
+				if (value === void 0 === (factor === void 0) || !Number.isFinite(value ?? factor) || factor !== void 0 && factor < 0) throw new Error("请输入一个数值或非负调整倍数");
+				for (const r of rows) {
+					const cell = at(sheet, r, input.index);
+					const adjusted = value ?? Number(cell.value) * factor;
+					if (adjusted === cell.value) continue;
+					const text = adjustedText(cell, adjusted);
+					if (normalize(text).value !== cell.value) changes.push({
+						address: cell.address,
+						value: text
+					});
+				}
+			}
+			const next = changes.length ? changeSheet(sheet, changes) : sheet;
+			return {
+				next,
+				changedInputs: changes.length,
+				metrics: measure(sheet, next, plan, rows, row !== void 0)
+			};
+		}
+		// src/client/calculator.tsx
+		const label$1 = (zh, en) => t("rsLanguage") === "en" ? en : zh;
+		const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
+		const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+		function show(metric, value, delta = false) {
+			const n = metric.percentage ? value * 100 : value;
+			const formatted = (metric.percentage ? percent : number).format(Math.abs(n));
+			return (formatted === "0" ? "" : n < 0 ? "−" : delta ? "+" : "") + formatted + (metric.percentage ? delta ? label$1(" 个百分点", " pp") : "%" : "");
+		}
+		const initialTrial = {
+			values: {},
+			saved: []
+		};
+		function CalculatorView({ sheet, trial, update, busy, apply }) {
+			const plan = (0, react.useMemo)(() => buildCalculator(sheet), [sheet]);
+			const { row, values, saved } = trial;
+			const single = row !== void 0;
+			const controls = plan.inputs.map((input) => {
+				const pct = single && input.percentage;
+				const base = single ? Number((Number(at(sheet, row, input.index).value) * (pct ? 100 : 1)).toPrecision(15)) : 0;
+				const value = values[input.column] ?? String(base);
+				return {
+					...input,
+					base,
+					value,
+					suffix: single && !pct ? "" : "%"
+				};
+			});
+			const change = (column, value) => update({
+				...trial,
+				values: {
+					...values,
+					[column]: value
+				}
+			});
+			if (!plan.inputs.length || !plan.outputs.length) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: "rs-review",
+				children: label$1("尚未找到可联动的输入和结果。请先在表格里确认明细行公式，或检查识别疑点。", "Confirm detail formulas and review flagged cells to enable the calculator.")
+			});
+			const scenario = {
+				row,
+				adjustments: []
+			};
+			const titles = [];
+			let error = "";
+			let preview;
+			try {
+				for (const c of controls) {
+					const value = Number(c.value);
+					if (!c.value.trim() || !Number.isFinite(value)) throw new Error(c.label + label$1(" 需要数值", " needs a number"));
+					if (value === c.base) continue;
+					scenario.adjustments.push(single ? {
+						column: c.column,
+						value: c.percentage ? value / 100 : value
+					} : {
+						column: c.column,
+						factor: (100 + value) / 100
+					});
+					titles.push(c.label + " " + (!single && value > 0 ? "+" : "") + value + c.suffix);
+				}
+				preview = simulate(sheet, scenario, plan);
+			} catch (e) {
+				error = e instanceof Error ? e.message : String(e);
+			}
+			const summary = titles.join(" · ");
+			const amounts = preview?.metrics ?? [];
+			const focus = Math.max(0, plan.outputs.findIndex((c) => c.field === "profit"));
+			const highlighted = amounts[focus];
+			const selected = saved.findIndex((s) => s.summary === summary);
+			const comparison = highlighted && selected < 0 ? [...saved, {
+				values,
+				metrics: amounts,
+				summary
+			}] : saved;
+			const deltas = comparison.map((item) => item.metrics[focus].delta);
+			const scale = Math.max(1e-10, ...deltas.map(Math.abs));
+			const axis = deltas.every((d) => d >= 0) ? 0 : deltas.every((d) => d <= 0) ? 100 : 50;
+			const method = {
+				value: "",
+				sum: label$1("合计", "Sum"),
+				average: label$1("平均", "Mean"),
+				weighted: label$1("加权", "Weighted")
+			};
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: "rs-sim",
+				"aria-label": label$1("动态计算器", "Calculator"),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "rs-line rs-scope",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", { children: [
+							label$1("试算范围", "Scope"),
+							" ",
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("select", {
+								"aria-label": label$1("试算范围", "Scope"),
+								disabled: busy,
+								value: row ?? "",
+								onChange: (e) => update({
+									...initialTrial,
+									row: Number(e.target.value) || void 0
+								}),
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("option", {
+									value: "",
+									children: [
+										label$1("全部可用明细", "All eligible rows"),
+										" (",
+										plan.rows.length,
+										")"
+									]
+								}), plan.rows.map((r) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("option", {
+									value: r,
+									children: [
+										label$1("第 ", "Row "),
+										r,
+										label$1(" 行", ""),
+										" · ",
+										String(at(sheet, r, 0).value ?? "").slice(0, 48)
+									]
+								}, r))]
+							})
+						] }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("small", { children: label$1("仅预览，应用后才会修改表格", "Preview only until applied") })]
+					}),
+					plan.excluded.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "rs-excluded",
+						title: plan.excluded.join(", "),
+						children: [
+							label$1("已跳过缺少可用公式或待核对的行", "Excluded rows with missing formulas or unresolved issues"),
+							plan.excluded.slice(0, 12).join(", "),
+							plan.excluded.length > 12 ? " … (" + plan.excluded.length + ")" : ""
+						]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "rs-sim-body",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-controls",
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+									className: "rs-line",
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("b", { children: single ? label$1("设置数值", "Set values") : label$1("调整幅度", "Relative change") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy || !Object.keys(values).length,
+										onClick: () => update({
+											...trial,
+											values: {}
+										}),
+										children: label$1("重置试算", "Reset inputs")
+									})]
+								}),
+								controls.map((c) => {
+									const extent = single ? Math.max(Math.abs(c.base) * 2, 10) : 100;
+									const min = single ? c.base < 0 ? -extent : 0 : -100;
+									const step = !single || c.field === "qty" && Number.isInteger(c.base) ? 1 : .01;
+									const name = c.label + " " + c.column + (row ?? "");
+									return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: "rs-control",
+										children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+												title: name,
+												children: [
+													c.label,
+													" ",
+													/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("small", { children: [c.column, row] })
+												]
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+												type: "range",
+												min,
+												max: extent,
+												step,
+												value: Number(c.value) || 0,
+												disabled: busy,
+												"aria-label": name + label$1(" 滑块", " slider"),
+												"aria-valuetext": c.value + c.suffix,
+												onChange: (e) => change(c.column, e.target.value)
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+												type: "number",
+												step: "any",
+												"aria-label": name,
+												disabled: busy,
+												value: c.value,
+												onFocus: (e) => e.currentTarget.select(),
+												onChange: (e) => change(c.column, e.target.value)
+											}), c.suffix] })
+										]
+									}, c.column);
+								}),
+								!single && controls.some((c) => c.field === "qty") && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("small", { children: label$1("按比例调整，销量保留小数。", "Scaled quantities may be fractional.") })
+							]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-outcome",
+							"aria-live": "polite",
+							children: [error && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								role: "alert",
+								children: error
+							}), highlighted && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "rs-result",
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("b", { children: highlighted.label }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: show(highlighted, highlighted.after) }),
+									preview?.changedInputs ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: show(highlighted, highlighted.delta, true) }) : null
+								]
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "rs-ledger",
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: label$1("指标", "Metric") }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: label$1("当前", "Current") }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: label$1("试算", "Preview") }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: label$1("变化", "Change") })
+								] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: amounts.map((m) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("td", { children: [
+										m.label,
+										" ",
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("small", { children: method[m.method] })
+									] }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: show(m, m.before) }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("b", { children: show(m, m.after) }) }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: show(m, m.delta, true) })
+								] }, m.column)) })] })
+							})] })]
+						})]
+					}),
+					saved.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "rs-compare",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("b", { children: [
+								plan.outputs[focus].label,
+								" · ",
+								label$1("与当前表格相比", "Change vs. sheet")
+							] }),
+							comparison.map(({ metrics, values: savedValues, summary: name }, i) => {
+								const m = metrics[focus];
+								const active = i === saved.length;
+								const width = (axis === 50 ? 50 : 100) * Math.abs(m.delta) / scale;
+								return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+									className: "rs-case",
+									children: [
+										active ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: label$1("本次试算", "Preview") }) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+											type: "button",
+											"aria-pressed": selected === i,
+											disabled: busy,
+											title: name,
+											onClick: () => update({
+												...trial,
+												values: savedValues
+											}),
+											children: [
+												label$1("方案 ", "Plan "),
+												i + 1,
+												" · ",
+												name
+											]
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+											"aria-hidden": "true",
+											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { style: { left: axis + "%" } }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("i", {
+												style: {
+													left: (m.delta < 0 ? axis - width : axis) + "%",
+													width: width + "%"
+												},
+												"data-loss": m.delta < 0
+											})]
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+											show(m, m.after),
+											" (",
+											show(m, m.delta, true),
+											")"
+										] })
+									]
+								}, i);
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("small", { children: label$1("点击方案可恢复参数。切换范围、修改表格或关闭卡片会清空对比。", "Select a plan to restore it. Changing scope, editing or closing clears comparisons.") })
+						]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "rs-line rs-sim-actions",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: busy || !preview?.changedInputs || saved.length >= 3 || selected >= 0,
+								onClick: () => update({
+									...trial,
+									saved: [...saved, {
+										values,
+										metrics: amounts,
+										summary
+									}]
+								}),
+								children: [
+									label$1("加入对比", "Compare"),
+									" (",
+									saved.length,
+									"/3)"
+								]
+							}),
+							saved.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => update({
+									...trial,
+									saved: []
+								}),
+								children: label$1("清空对比", "Clear")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								className: "rs-save",
+								disabled: busy || !preview?.changedInputs,
+								onClick: () => apply(scenario),
+								children: [label$1("应用到表格", "Apply to sheet"), preview?.changedInputs ? " (" + preview.changedInputs + label$1(" 格)", " cells)") : ""]
+							})
+						]
+					})
+				]
+			});
+		}
+		// src/client/resheet-display.ts
+		function display(c) {
+			if (!c.formula) return c.edited ?? transcription(c);
+			if (typeof c.value !== "number") return String(c.value ?? "");
+			const pct = c.dataType === "percentage";
+			return (c.value * (pct ? 100 : 1)).toLocaleString("en-US", {
+				minimumFractionDigits: c.decimals,
+				maximumFractionDigits: Math.max(c.decimals, 2),
+				useGrouping: /[,，]/.test(transcription(c))
+			}) + (pct ? "%" : "");
+		}
+		function visibleChanges(before, after) {
+			return after.cells.flatMap((cell, i) => {
+				const prior = before.cells[i];
+				if (!prior || cell.coveredBy || prior.value === cell.value && prior.edited === cell.edited && prior.formula === cell.formula) return [];
+				const from = display(prior), to = display(cell);
+				return from === to ? [] : [{
+					id: cell.address,
+					before: from,
+					after: to
+				}];
+			});
+		}
+		function cardCounts(sheet) {
+			return {
+				recoveryId: sheet.id,
+				formulas: sheet.cells.filter((c) => c.formula).length,
+				conflicts: sheet.cells.filter((c) => c.status === "conflict").length
+			};
+		}
+		// src/client/resheet.tsx
+		const label = (zh, en) => t("rsLanguage") === "en" ? en : zh;
+		const marks = {
+			image: "M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M16 8h.1",
+			both: "M3 4h18v16H3z M12 4v16 M15 9h3 M15 13h3 M6 14l2-3 1 2",
+			grid: "M3 4h18v16H3z M3 9h18 M3 14h18 M9 4v16 M15 4v16",
+			calculator: "M5 2h14v20H5z M8 6h8 M8 10h1 M12 10h1 M16 10h.1 M8 14h1 M12 14h1 M16 14v4 M8 18h1 M12 18h1",
+			expand: "M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6",
+			collapse: "M3 9h6V3 M15 3v6h6 M21 15h-6v6 M9 21v-6H3",
+			export: "M12 3v12 M7 10l5 5 5-5 M4 15v5h16v-5",
+			saved: "M3 12l6 6L21 6",
+			undo: "M8 5l-5 5 5 5 M3 10h11a6 6 0 0 1 6 6v2",
+			redo: "M16 5l5 5-5 5 M21 10H10a6 6 0 0 0-6 6v2"
+		};
+		function Mark({ name }) {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+				width: "15",
+				height: "15",
+				viewBox: "0 0 24 24",
+				"aria-hidden": "true",
+				fill: "none",
+				stroke: "currentColor",
+				strokeWidth: "1.8",
+				strokeLinecap: "round",
+				strokeLinejoin: "round",
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", { d: marks[name] })
+			});
+		}
+		function updated(c) {
+			if (c.edited !== void 0 && c.edited !== c.rawText) return true;
+			return !!c.formula && typeof c.value === "number" && !matches({
+				...c,
+				...normalize(c.rawText)
+			}, c.value);
+		}
+		const status = (c) => ({
+			recognized: c.correction ? label("已校对", "Checked") : label("原始数据", "Recognized"),
+			pending: label("待确认", "Review"),
+			conflict: label("计算冲突", "Mismatch"),
+			verified: label("公式已验证", "Verified"),
+			user_confirmed: label("用户已确认", "Confirmed")
+		})[c.status];
+		function RecoveringView() {
+			const [seconds, tick] = (0, react.useState)(0);
+			(0, react.useEffect)(() => {
+				const start = Date.now();
+				const timer = setInterval(() => tick(Math.floor((Date.now() - start) / 1e3)), 1e3);
+				return () => clearInterval(timer);
+			}, []);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "dshe rs-progress",
+				role: "status",
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: "ReSheet" }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: seconds < 12 ? label("正在识别表格…", "Reading the table…") : label("仍在等待识别结果，无需重复发送", "Still waiting for recognition. No need to resend.") }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("time", {
+						"aria-hidden": "true",
+						children: [seconds, "s"]
+					})
+				]
+			});
+		}
+		function ReSheetView({ id, run, openFile, onCounts }) {
+			const [data, setData] = (0, react.useState)();
+			const [mode, setMode] = (0, react.useState)("both");
+			const [trial, setTrial] = (0, react.useState)(initialTrial);
+			const [selected, setSelected] = (0, react.useState)("");
+			const [preferred, setPreferred] = (0, react.useState)(0);
+			const [pictures, setPictures] = (0, react.useState)({});
+			const [jump, setJump] = (0, react.useState)(0);
+			const [editing, edit] = (0, react.useState)(null);
+			const [error, setError] = (0, react.useState)("");
+			const [busy, setBusy] = (0, react.useState)(false);
+			const [changed, setChanged] = (0, react.useState)(/* @__PURE__ */ new Set());
+			const [expanded, expand] = (0, react.useState)(false);
+			const [changes, setChanges] = (0, react.useState)([]);
+			const [path, setPath] = (0, react.useState)("");
+			const [reset, setReset] = (0, react.useState)(false);
+			const [notice, setNotice] = (0, react.useState)("");
+			const panel = (0, react.useRef)(null);
+			const dialog = (0, react.useRef)(null);
+			(0, react.useEffect)(() => {
+				if (expanded) dialog.current?.showModal();
+			}, [expanded]);
+			const sheet = data?.sheet;
+			const pages = sheet?.source.pages;
+			const row = selected ? position(selected).row : 1;
+			const pageIndex = pages?.[preferred]?.rowMap.includes(row) ? preferred : Math.max(0, pages?.findIndex((p) => p.rowMap.includes(row)) ?? 0);
+			const page = pages?.[pageIndex];
+			const picture = pageIndex ? pictures[pageIndex] : data?.image;
+			function select(address) {
+				setPreferred(pageIndex);
+				setSelected(address);
+			}
+			const runner = (0, react.useRef)(run);
+			runner.current = run;
+			(0, react.useEffect)(() => {
+				if (!pageIndex || picture !== void 0 || mode === "grid" || mode === "calculator") return;
+				let cancelled = false;
+				const save = (value) => {
+					if (!cancelled) setPictures((prev) => ({
+						...prev,
+						[pageIndex]: value
+					}));
+				};
+				runner.current({
+					id,
+					action: "image",
+					page: pageIndex + 1
+				}).then((result) => {
+					save(result.kind === "success" && result.text ? JSON.parse(result.text).image ?? null : null);
+				}).catch(() => save(null));
+				return () => {
+					cancelled = true;
+				};
+			}, [
+				id,
+				pageIndex,
+				picture,
+				mode
+			]);
+			function correct(...corrections) {
+				return send("correct", void 0, void 0, corrections);
+			}
+			async function send(action, change, scenario, corrections) {
+				if (busy) return;
+				setBusy(true);
+				setError("");
+				setReset(false);
+				try {
+					const preview = change && data ? changeSheet(data.sheet, [change]) : void 0;
+					if (preview && data) setData({
+						...data,
+						sheet: preview
+					});
+					const result = await run({
+						id,
+						revision: data?.revision,
+						action,
+						change,
+						scenario,
+						corrections
+					});
+					if (result.kind !== "success" || !result.text) throw new Error(result.text || label("操作失败", "Request failed"));
+					const next = JSON.parse(result.text);
+					if (preview) next.sheet = preview;
+					if (next.path) {
+						setPath(next.path);
+						return;
+					}
+					setTrial(initialTrial);
+					setNotice("");
+					if (corrections && sheet) {
+						const added = next.sheet.cells.filter((c, i) => c.formula && !sheet.cells[i].formula).length;
+						const removed = next.sheet.cells.filter((c, i) => !c.formula && sheet.cells[i].formula).length;
+						setNotice(label(`已校对 ${corrections.length} 格 · 新增 ${added} 个公式 · 停用 ${removed} 个公式`, `Checked ${corrections.length} cells · ${added} formulas added · ${removed} removed`));
+					}
+					if (action === "scenario") setMode("grid");
+					if (action === "open") {
+						if (!next.image && !next.sheet.source.pages) setMode("grid");
+						setPictures({});
+						select((next.sheet.cells.find((c) => c.status === "conflict") ?? next.sheet.cells.find((c) => c.ocr && c.status !== "user_confirmed" && next.sheet.warnings.some((w) => w.address === c.address)) ?? next.sheet.cells.find((c) => c.status === "user_confirmed") ?? next.sheet.cells.find((c) => c.formula || c.inferredFormula))?.address ?? "A1");
+						setChanges([]);
+					} else {
+						const delta = sheet ? visibleChanges(sheet, next.sheet) : [];
+						setChanged(new Set(delta.map((c) => c.id)));
+						setChanges(delta);
+					}
+					setData({
+						...next,
+						image: action === "open" ? next.image : data?.image
+					});
+					onCounts(cardCounts(next.sheet));
+					setPath("");
+				} catch (err) {
+					setData(data);
+					setError(err instanceof Error ? err.message : String(err));
+				} finally {
+					setBusy(false);
+				}
+			}
+			(0, react.useEffect)(() => {
+				send("open");
+			}, [id]);
+			(0, react.useEffect)(() => {
+				if (!changed.size) return;
+				const timer = setTimeout(() => setChanged(/* @__PURE__ */ new Set()), 1600);
+				return () => clearTimeout(timer);
+			}, [changed]);
+			(0, react.useEffect)(() => {
+				for (const node of panel.current?.querySelectorAll("[aria-current=\"true\"]") ?? []) {
+					const pane = node.closest(".rs-pane");
+					if (!pane) continue;
+					const target = node.getBoundingClientRect(), view = pane.getBoundingClientRect();
+					if (target.top < view.top + 24 || target.bottom > view.bottom) pane.scrollTop += target.top - view.top - view.height / 2 + target.height / 2;
+					if (target.left < view.left + 32 || target.right > view.right) pane.scrollLeft += target.left - view.left - view.width / 2 + target.width / 2;
+				}
+			}, [
+				selected,
+				mode,
+				sheet,
+				expanded,
+				jump,
+				pageIndex,
+				picture
+			]);
+			const retry = error && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "rs-line",
+				role: "alert",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: error }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					disabled: busy,
+					onClick: () => void send("open"),
+					children: label("重新载入", "Reload")
+				})]
+			});
+			if (!sheet || !data) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: "rs",
+				children: retry || label("正在载入截图…", "Loading image…")
+			});
+			const cells = new Map(sheet.cells.map((c) => [c.address, c]));
+			const current = cells.get(selected) ?? sheet.cells[0];
+			const suggestions = sheet.cells.filter((c) => !c.coveredBy && !c.correction && c.status !== "user_confirmed" && c.ocr?.review !== void 0 && c.ocr.review !== c.rawText);
+			const issues = /* @__PURE__ */ new Set([...sheet.warnings.filter((w) => cells.get(w.address)?.status !== "user_confirmed").map((w) => w.address), ...sheet.cells.filter((c) => ["conflict", "pending"].includes(c.status)).map((c) => c.address)]);
+			const merged = new Map(sheet.mergedRanges.map((range) => {
+				const [start, end] = range.split(":");
+				const a = position(start), b = position(end);
+				return [start, {
+					colSpan: b.col - a.col + 1,
+					rowSpan: b.row - a.row + 1
+				}];
+			}));
+			const inputs = /* @__PURE__ */ new Set();
+			const expression = current.formula ?? (current.status !== "user_confirmed" ? current.inferredFormula : void 0);
+			if (expression) try {
+				evaluate(expression, (address) => {
+					inputs.add(address);
+					return cells.get(address)?.value ?? null;
+				});
+			} catch {}
+			const field = (address) => {
+				const { col } = position(address);
+				return headerText(sheet, col - 1);
+			};
+			const initial = current.formula ?? current.edited ?? current.rawText;
+			function submit(value) {
+				edit(null);
+				if (value !== initial) send("edit", {
+					address: current.address,
+					value
+				});
+			}
+			function input(inline) {
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+					"aria-label": current.address,
+					defaultValue: initial,
+					disabled: busy,
+					autoFocus: inline,
+					onFocus: (event) => event.target.select(),
+					onKeyDown: (event) => {
+						event.stopPropagation();
+						if (event.nativeEvent.isComposing) return;
+						if (event.key === "Enter") {
+							event.preventDefault();
+							submit(event.currentTarget.value);
+						}
+						if (event.key === "Escape") {
+							event.currentTarget.value = initial;
+							edit(null);
+							event.currentTarget.blur();
+						}
+					},
+					onBlur: (event) => {
+						if (inline) submit(event.currentTarget.value);
+					}
+				}, current.address + ":" + data.revision);
+			}
+			function renderCell(c, surface, box = c.bbox) {
+				const { x, y, width, height } = box;
+				const source = page ?? sheet.source;
+				const isImage = surface === "image";
+				const active = current.address === c.address;
+				const needsReview = issues.has(c.address);
+				const text = display(c);
+				const style = isImage ? {
+					left: x * 100 / source.width + "%",
+					top: y * 100 / source.height + "%",
+					width: width * 100 / source.width + "%",
+					height: height * 100 / source.height + "%"
+				} : void 0;
+				const show = !isImage || updated(c);
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					style,
+					className: isImage ? "rs-box" : "rs-value",
+					"data-input": inputs.has(c.address) || void 0,
+					"data-changed": changed.has(c.address) || void 0,
+					"data-status": c.status,
+					"data-covered": isImage && show || void 0,
+					"aria-current": active,
+					"data-address": c.address,
+					children: active && editing === surface ? input(true) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+						type: "button",
+						"aria-label": `${c.address} ${text} ${status(c)}`,
+						title: `${c.address}  ${c.rawText === text ? text : (c.rawText || "–") + " → " + (text || "–")}  ${c.formula ?? c.inferredFormula ?? ""}  ${status(c)}`,
+						style: isImage && show ? { fontSize: `clamp(10px, min(39cqh, ${Math.min(40, 120 / Math.max(1, text.length))}cqw), 28px)` } : void 0,
+						disabled: busy,
+						onClick: () => {
+							select(c.address);
+							edit(null);
+						},
+						onDoubleClick: () => {
+							select(c.address);
+							edit(surface);
+						},
+						onKeyDown: (e) => {
+							if (e.key === "Enter") {
+								select(c.address);
+								edit(surface);
+								e.preventDefault();
+							}
+						},
+						children: [show && text, !isImage && (needsReview || c.formula) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("sup", { children: needsReview ? "!" : "ƒ" })]
+					})
+				}, c.address);
+			}
+			const savedTime = data.savedAt && new Date(data.savedAt);
+			const ocr = sheet.recognition;
+			const content = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "rs",
+				ref: panel,
+				"aria-busy": busy,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "rs-line rs-toolbar",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: "rs-tabs",
+							children: [
+								"image",
+								"both",
+								"grid",
+								"calculator"
+							].map((key, i) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								"aria-pressed": mode === key,
+								disabled: !data.image && !page && (key === "image" || key === "both"),
+								onClick: () => setMode(key),
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Mark, { name: key }), [
+									label("原图", "Image"),
+									label("对照", "Compare"),
+									label("表格", "Sheet"),
+									label("试算", "Calculator")
+								][i]]
+							}, key))
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-actions",
+							children: [typeof HTMLDialogElement !== "undefined" && typeof HTMLDialogElement.prototype.showModal === "function" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => expand(!expanded),
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Mark, { name: expanded ? "collapse" : "expand" }), expanded ? label("收起", "Collapse") : label("放大", "Expand")]
+							}), mode !== "calculator" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								className: "rs-save",
+								disabled: busy,
+								onClick: () => void send("export"),
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Mark, { name: "export" }), label("导出 Excel", "Export Excel")]
+							})]
+						})]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "rs-line rs-tools",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "rs-storage",
+								role: "status",
+								"data-local": !!savedTime,
+								title: savedTime ? savedTime.toLocaleString() : label("重启前请导出 Excel", "Export before restarting"),
+								children: busy ? label("正在同步…", "Syncing…") : savedTime ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Mark, { name: "saved" }),
+									label("已保存到本机", "Saved locally"),
+									" ",
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("time", { children: savedTime.toLocaleTimeString([], {
+										hour: "2-digit",
+										minute: "2-digit",
+										hour12: false
+									}) })
+								] }) : label("临时草稿，重启前请导出", "Temporary draft · Export before restart")
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+								className: "rs-count",
+								children: [
+									sheet.cells.filter((c) => c.formula).length,
+									" ",
+									label("个公式", "formulas")
+								]
+							}),
+							ocr && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+								ocr.mode === "local" ? label("本地 OCR", "Local OCR") : label("混合识别 · 已复核 ", "Hybrid · Reviewed ") + ocr.reviewed + label(" 格", " cells"),
+								!!ocr.enhancedPages && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+									" · ",
+									label("本地增强 ", "Enhanced "),
+									ocr.enhancedPages,
+									label(" 张", " images")
+								] }),
+								!!ocr.deferred && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("b", {
+									"data-status": "pending",
+									children: [
+										" · ",
+										ocr.deferred,
+										" ",
+										label("格待人工核对", "need manual review")
+									]
+								}),
+								ocr.failed > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("b", {
+									"data-status": "pending",
+									children: [
+										" · ",
+										ocr.failed,
+										" ",
+										label("格复核未完成", "unreviewed cells")
+									]
+								})
+							] }),
+							issues.size > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("select", {
+								value: "",
+								"aria-label": label("定位疑点", "Review issues"),
+								onChange: (e) => {
+									select(e.target.value);
+									if (mode === "calculator") setMode("grid");
+								},
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("option", {
+									value: "",
+									disabled: true,
+									children: [
+										label("核对", "Review"),
+										" (",
+										issues.size,
+										")"
+									]
+								}), [...issues].map((id) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("option", {
+									value: id,
+									children: [
+										id,
+										" ",
+										cells.get(id)?.ocr?.reason ?? (cells.has(id) && status(cells.get(id)))
+									]
+								}, id))]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: busy || !data.canUndo,
+								onClick: () => void send("undo"),
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Mark, { name: "undo" }), label("撤销", "Undo")]
+							}),
+							data.canRedo && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => void send("redo"),
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Mark, { name: "redo" }), label("重做", "Redo")]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy || !data.revision,
+								onClick: () => reset ? void send("reset") : setReset(true),
+								children: reset ? label("确认还原全部？", "Reset all?") : label("还原", "Reset")
+							}),
+							reset && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setReset(false),
+								children: label("取消", "Cancel")
+							})
+						]
+					}),
+					retry,
+					notice && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("small", {
+						role: "status",
+						children: notice
+					}),
+					suggestions.length > 1 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+						className: "rs-review",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("summary", { children: [
+							label("批量核对视觉建议", "Check vision suggestions"),
+							" · ",
+							suggestions.length
+						] }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
+							onSubmit: (e) => {
+								e.preventDefault();
+								const selected = new FormData(e.currentTarget).getAll("address");
+								if (selected.length) correct(...selected.map((address) => ({
+									address: String(address),
+									action: "review"
+								})));
+							},
+							children: [suggestions.map((c) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "rs-line",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => {
+										select(c.address);
+										if (mode === "calculator") setMode("grid");
+									},
+									children: c.address
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", { children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+										type: "checkbox",
+										name: "address",
+										value: c.address,
+										disabled: busy
+									}),
+									c.rawText || "–",
+									" → ",
+									c.ocr?.review || label("空白", "Blank")
+								] })]
+							}, c.address)), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "submit",
+								disabled: busy,
+								children: label("采用勾选的读数", "Apply selected readings")
+							})]
+						})]
+					}, data.revision),
+					mode === "calculator" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(CalculatorView, {
+						sheet,
+						trial,
+						update: setTrial,
+						busy,
+						apply: (scenario) => void send("scenario", void 0, scenario)
+					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+						pages && page && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-line",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "rs-tabs",
+								role: "group",
+								"aria-label": label("切换原图", "Source images"),
+								children: pages.map((p, i) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+									type: "button",
+									disabled: busy,
+									"aria-pressed": pageIndex === i,
+									onClick: () => {
+										edit(null);
+										setPreferred(i);
+										if (!p.rowMap.includes(row)) setSelected("A" + p.rowMap[p.headerRows + p.overlapRows]);
+										setJump((n) => n + 1);
+									},
+									children: [label("图", "Image "), i + 1]
+								}, i))
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("small", { children: [
+								label("图内", "Source"),
+								" ",
+								current.address.replace(/\d+$/, String(page.rowMap.indexOf(row) + 1)),
+								" → ",
+								current.address,
+								" · ",
+								label("重叠", "Overlap"),
+								" ",
+								page.overlapRows,
+								" ",
+								label("行", "rows")
+							] })]
+						}),
+						(!pageIndex ? !data.image : picture === null) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-line rs-unavailable",
+							role: "status",
+							children: [label("原图暂不可用，仍可编辑和导出表格。", "Image unavailable. You can still edit and export."), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								disabled: busy,
+								onClick: () => pageIndex ? setPictures({}) : void send("open"),
+								children: label("重试", "Retry")
+							})]
+						}),
+						path && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: "rs-line",
+							role: "status",
+							children: openFile ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									expand(false);
+									openFile(path);
+								},
+								children: path
+							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+								style: { userSelect: "text" },
+								children: path
+							})
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-bar",
+							children: [sheet.rows < 48 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: current.address }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+								className: "rs-address",
+								defaultValue: current.address,
+								"aria-label": label("跳转到单元格", "Go to cell"),
+								title: label("输入地址并回车定位，例如 A50", "Enter an address such as A50"),
+								maxLength: 8,
+								disabled: busy,
+								onFocus: (e) => e.currentTarget.select(),
+								onBlur: (e) => {
+									e.currentTarget.value = current.address;
+									e.currentTarget.setCustomValidity("");
+								},
+								onInput: (e) => e.currentTarget.setCustomValidity(""),
+								onKeyDown: (e) => {
+									e.stopPropagation();
+									if (e.nativeEvent.isComposing) return;
+									const box = e.currentTarget;
+									if (e.key === "Escape") box.blur();
+									if (e.key !== "Enter") return;
+									e.preventDefault();
+									const cell = cells.get(box.value.trim().toUpperCase());
+									if (!cell) {
+										box.setCustomValidity(label("地址不在当前表格内", "Address outside this sheet"));
+										box.reportValidity();
+										return;
+									}
+									box.blur();
+									select(cell.coveredBy ?? cell.address);
+									setJump((n) => n + 1);
+								}
+							}, current.address), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
+								onSubmit: (e) => {
+									e.preventDefault();
+									submit(e.currentTarget.querySelector("input").value);
+								},
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("i", { children: "ƒx" }),
+									input(false),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+										type: "submit",
+										disabled: busy,
+										"aria-label": label("应用", "Apply"),
+										children: "✓"
+									})
+								]
+							})]
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-links",
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: inputs.size ? label("引用", "Inputs") : label("双击单元格编辑，回车提交", "Double-click a cell to edit, Enter to apply") }),
+								[...inputs].slice(0, 6).map((address) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => select(address),
+									children: [
+										address,
+										" ",
+										field(address)
+									]
+								}, address)),
+								inputs.size > 6 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: ["+", inputs.size - 6] })
+							]
+						}),
+						changes.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-links rs-delta",
+							role: "status",
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+									label("变化", "Changes"),
+									" · ",
+									changes.length
+								] }),
+								changes.slice(0, 8).map((c) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => select(c.id),
+									children: [
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("b", { children: c.id }),
+										" ",
+										field(c.id),
+										" ",
+										c.before || "–",
+										" → ",
+										c.after || "–"
+									]
+								}, c.id)),
+								changes.length > 8 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: ["+", changes.length - 8] }),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									"aria-label": label("关闭变化记录", "Dismiss changes"),
+									onClick: () => setChanges([]),
+									children: "×"
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-panes",
+							"data-mode": mode,
+							children: [mode !== "grid" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "rs-pane rs-source",
+								children: picture ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+									className: "rs-picture",
+									style: { minWidth: Math.max(sheet.columns * 70, 320) },
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("img", {
+										src: picture,
+										width: (page ?? sheet.source).width,
+										height: (page ?? sheet.source).height,
+										alt: page ? label("原图 ", "Image ") + (pageIndex + 1) : sheet.source.path
+									}, pageIndex), page ? page.rowMap.map((r, j) => sheet.cells.slice((r - 1) * sheet.columns, r * sheet.columns).map((c, k) => !c.coveredBy && renderCell(c, "image", page.repeatedBoxes[j * sheet.columns + k]))) : sheet.cells.map((c) => !c.coveredBy && renderCell(c, "image"))]
+								}) : pageIndex > 0 && picture === void 0 && label("正在载入截图…", "Loading image…")
+							}), mode !== "image" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "rs-pane",
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {}), sheet.fields.map((_, i) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: numberToColumn(i + 1) }, i))] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: Array.from({ length: sheet.rows }, (_, i) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", {
+									"data-heading": i < sheet.headerRow || void 0,
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: i + 1 }), sheet.cells.slice(i * sheet.columns, (i + 1) * sheet.columns).map((c) => !c.coveredBy && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
+										...merged.get(c.address),
+										"data-number": typeof c.value === "number" || void 0,
+										children: renderCell(c, "grid")
+									}, c.address))]
+								}, i)) })] })
+							})]
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-line rs-info",
+							"aria-live": "polite",
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("b", {
+									"data-status": current.status,
+									children: status(current)
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+									current.address,
+									" · ",
+									label("原值", "Original"),
+									" ",
+									current.rawText || "–",
+									current.rawText !== display(current) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [" → ", display(current) || "–"] })
+								] }),
+								current.correction && current.correction.text !== display(current) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+									label("校对读数", "Checked reading"),
+									" ",
+									current.correction.text || "–"
+								] }),
+								current.status !== "user_confirmed" && sheet.warnings.some((w) => w.address === current.address) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: busy,
+									onClick: () => void correct({
+										address: current.address,
+										action: "verify"
+									}),
+									children: label("原图读数正确", "Confirm original reading")
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+									className: "rs-review",
+									children: [
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", { children: label("校对原图读数", "Correct transcription") }),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
+											className: "rs-line",
+											onSubmit: (e) => {
+												e.preventDefault();
+												correct({
+													address: current.address,
+													action: "correct",
+													value: String(new FormData(e.currentTarget).get("reading"))
+												});
+											},
+											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+												name: "reading",
+												maxLength: 4096,
+												disabled: busy,
+												"aria-label": label("原图读数", "Image reading"),
+												defaultValue: transcription(current)
+											}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+												type: "submit",
+												disabled: busy,
+												children: label("确认校对", "Confirm reading")
+											})]
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("small", { children: sheet.inferenceDisabled ? label("公式推断已关闭", "Formula inference is off") : label("按原图重新验证公式，保留手动修改和试算值。", "Recheck formulas and keep manual edits and scenario values.") })
+									]
+								}, current.address + ":" + data.revision)
+							]
+						}),
+						current.ocr && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "rs-review",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("b", { children: [
+								current.address,
+								" · ",
+								label("初次复核原因", "Initial review reason"),
+								" · ",
+								current.ocr.reason
+							] }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: "rs-line",
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+										label("本地 OCR", "Local OCR"),
+										"　",
+										current.rawText || "–"
+									] }),
+									current.ocr.native !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+										label("初次识别", "First pass"),
+										"　",
+										current.ocr.native || "–"
+									] }),
+									current.ocr.alternative !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+										label("再次识别", "Second pass"),
+										"　",
+										current.ocr.alternative || "–"
+									] }),
+									current.ocr.supplement !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+										label("本地补读", "Local check"),
+										"　",
+										current.ocr.supplement || "–"
+									] }),
+									current.ocr.enhanced !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+										label("增强识别", "Enhanced OCR"),
+										"　",
+										current.ocr.enhanced || "–"
+									] }),
+									current.ocr.review !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+										label("局部复核", "Vision review"),
+										"　",
+										current.ocr.review || "–"
+									] }),
+									current.ocr.enhanced !== void 0 && current.ocr.enhanced !== transcription(current) && current.ocr.enhanced !== current.ocr.review && current.status !== "user_confirmed" && issues.has(current.address) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => void correct({
+											address: current.address,
+											action: "enhanced"
+										}),
+										children: label("采用增强值", "Use enhanced value")
+									}),
+									current.ocr.review !== void 0 && current.ocr.review !== transcription(current) && current.status !== "user_confirmed" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: busy,
+										onClick: () => void correct({
+											address: current.address,
+											action: "review"
+										}),
+										children: label("采用复核值", "Use reviewed value")
+									})
+								]
+							})]
+						}),
+						sheet.formulas.map((group, index) => {
+							const formula = group.expressions[current.address];
+							if (!formula) return null;
+							let expected = null;
+							try {
+								expected = evaluate(formula, (id) => cells.get(id)?.value ?? null);
+							} catch {}
+							return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+								className: "rs-review",
+								open: formula === (current.formula ?? current.inferredFormula),
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("summary", { children: [
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", { children: formula }),
+										" ",
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: group.label }),
+										" ",
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+											className: "rs-match",
+											"data-all": group.matched === group.tested,
+											children: [
+												group.matched,
+												"/",
+												group.tested,
+												" ",
+												label("行吻合", "matched")
+											]
+										})
+									] }),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: "rs-line",
+										children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [
+												label("计算值", "Result"),
+												" ",
+												expected === null ? "–" : display({
+													...current,
+													formula,
+													value: expected
+												})
+											] }),
+											formula !== current.formula && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+												type: "button",
+												disabled: busy || expected === null,
+												onClick: () => void send("edit", {
+													address: current.address,
+													action: "accept",
+													candidate: index
+												}),
+												children: label("使用公式", "Use formula")
+											}),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+												type: "button",
+												disabled: busy,
+												onClick: () => void send("edit", {
+													address: current.address,
+													action: "keep"
+												}),
+												children: label("保留原值", "Keep original")
+											}),
+											group.tested > 1 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+												type: "button",
+												disabled: busy,
+												onClick: () => void send("edit", {
+													address: current.address,
+													action: "column",
+													candidate: index
+												}),
+												children: label("确认整列，跳过冲突及已改格", "Apply column except conflicts and edits")
+											})
+										]
+									}),
+									group.conflicts.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [
+										label("读数与公式不符", "Mismatches"),
+										" ",
+										group.conflicts.join(", ")
+									] })
+								]
+							}, current.address + index);
+						})
+					] })
+				]
+			});
+			return expanded ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("dialog", {
+				className: "dshe rs-dialog",
+				"aria-label": "ReSheet",
+				ref: dialog,
+				onCancel: (e) => {
+					e.preventDefault();
+					expand(false);
+				},
+				children: content
+			}) : content;
+		}
+		// \0css:feca06c5a2fa.mjs
+		var _css_feca06c5a2fa_default = ".dshe .rs {\n  --ink: var(--dshe-text);\n  --rule: var(--dshe-border);\n  --paper: var(--dshe-bg);\n  --key: light-dark(#126653, #76d9b4);\n  --selection: color-mix(in srgb, var(--key) 10%, var(--paper));\n  --formula: light-dark(#1558ad, #88baff);\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 8px;\n  min-width: 0;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n.rs .rs-line, .rs .rs-tabs, .rs .rs-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }\n.rs .rs-line { justify-content: space-between; }\n.rs button, .rs select, .rs input {\n  appearance: auto;\n  border: 1px solid var(--rule);\n  border-radius: 5px;\n  color: var(--ink);\n  background: var(--paper);\n  padding: 4px 9px;\n  font: inherit;\n  cursor: pointer;\n  min-width: 0;\n  max-width: 100%;\n}\n.rs button:disabled { opacity: .55; cursor: default; }\n.rs button:enabled:hover { background: var(--dshe-bg-subtle); color: var(--key); }\n.rs .rs-tabs { gap: 1px; background: var(--dshe-bg-subtle); padding: 2px; border-radius: 6px; }\n.rs .rs-tabs button { color: var(--dshe-muted); border-color: transparent; background: transparent; }\n.rs .rs-tabs [aria-pressed=true] { color: var(--ink); font-weight: 600; border-color: var(--rule); background: var(--paper); }\n.rs .rs-save, .rs .rs-save:enabled:hover { background: #126653; color: white; border-color: #126653; font-weight: 600; }\n.rs .rs-save:enabled:hover { background: #095042; }\n.rs .rs-tools, .rs .rs-info, .rs small { font-size: 12px; color: var(--dshe-muted); }\n.rs .rs-toolbar button, .rs .rs-tools button, .rs .rs-storage {\n  display: inline-flex; align-items: center; justify-content: center; gap: 6px;\n}\n.rs .rs-toolbar button { min-height: 32px; }\n.rs .rs-tabs [aria-pressed=true] { color: var(--key); border-color: var(--rule); }\n.rs .rs-tools { justify-content: flex-start; }\n.rs .rs-tools .rs-storage { color: var(--dshe-warn); }\n.rs .rs-tools .rs-storage[data-local=true] { color: var(--key); }\n.rs .rs-storage time { color: var(--dshe-muted); }\n.rs .rs-tools .rs-count { margin-inline-end: auto; padding-left: 9px; border-left: 1px solid var(--rule); }\n.rs .rs-tools button { background: none; border-color: transparent; padding: 3px 6px; }\n.rs .rs-tools select, .rs .rs-unavailable { color: var(--dshe-warn); }\n.rs .rs-tools :is(select,button:enabled:hover) { background: var(--dshe-bg-subtle); }\n@container (max-width: 540px) {\n  .rs .rs-toolbar svg, .rs .rs-tools button svg, .rs .rs-storage time { display: none; }\n  .rs .rs-toolbar button { padding-inline: 6px; font-size: 12px; }\n  .rs .rs-tools .rs-count { display: none; }\n  .rs .rs-tools .rs-storage { margin-inline-end: auto; }\n}\n.rs .rs-bar { border: 1px solid var(--rule); border-radius: 5px; gap: 0; flex-wrap: nowrap; overflow: hidden; }\n.rs .rs-bar form { display: flex; align-items: center; flex: 1; min-width: 0; margin: 0; }\n.rs .rs-bar form input { min-width: 0; }\n.rs .rs-bar .rs-address {\n  flex: 0 0 70px; width: 70px; align-self: stretch; text-align: center; font-weight: 600;\n  border-right: 1px solid var(--rule); border-radius: 0; color: var(--key); background: var(--selection); outline-offset: -2px;\n}\n.rs .rs-bar strong { min-width: 54px; text-align: center; background: var(--selection); color: var(--key); padding: 6px 8px; border-right: 1px solid var(--rule); }\n.rs .rs-bar i { padding: 0 7px; color: var(--dshe-muted); }\n.rs .rs-bar button { border: 0; color: var(--dshe-success); }\n.rs input, .rs code { font: 13px/1.5 Consolas, monospace; }\n.rs input { cursor: text; border: 0; flex: 1; padding-inline: 4px; }\n.rs input:focus { outline: 2px solid var(--key); }\n.rs .rs-panes { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); }\n.rs .rs-pane { overflow: auto; max-height: 290px; overscroll-behavior: contain; border: 1px solid var(--rule); }\n.rs [data-mode=both] .rs-pane { max-height: 175px; }\n.rs .rs-picture { position: relative; width: 100%; }\n.rs .rs-picture img { display: block; width: 100%; height: auto; }\n.rs .rs-box { position: absolute; container-type: size; }\n.rs .rs-box[data-covered], .rs .rs-box:has(input) { background: var(--paper); }\n.rs .rs-value { position: relative; }\n.rs :is(.rs-value,.rs-box) button {\n  display: block; width: 100%; height: 100%; border: 0; padding: 0 5px; border-radius: 0;\n  background: none; text-align: inherit; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;\n}\n.rs .rs-value button { min-height: 29px; padding: 3px 9px 3px 5px; }\n.rs .rs-box button { text-align: center; line-height: 1.1; padding-inline: 2px; font-variant-numeric: tabular-nums; }\n.rs .rs-box[data-covered] button { font-weight: 500; }\n.rs .rs-review input[type=checkbox] { cursor: pointer; margin-inline: 2px 6px; vertical-align: middle; }\n.rs .rs-box button:enabled:hover, .rs .rs-value button:enabled:hover { background: color-mix(in srgb, var(--key) 12%, transparent); }\n.rs :is(.rs-value,.rs-box)[aria-current=true] { outline: 2px solid var(--key); outline-offset: -2px; z-index: 1; background-color: color-mix(in srgb, var(--key) 10%, transparent); }\n.rs .rs-box[data-covered][aria-current=true] { background: var(--paper); }\n.rs :is(.rs-value,.rs-box) input { width: 100%; min-width: 70px; position: relative; z-index: 4; height: 100%; min-height: 27px; }\n.rs table { width: 100%; border-spacing: 0; color: var(--ink); font: inherit; }\n.rs td, .rs th { padding: 0; border: 0; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }\n.rs th { background: var(--dshe-bg-subtle); font-size: 11px; color: var(--dshe-muted); font-weight: 500; min-width: 30px; text-align: center; height: 22px; }\n.rs th:first-child { position: sticky; left: 0; z-index: 2; }\n.rs thead { position: sticky; top: 0; z-index: 3; }\n.rs tr[data-heading] td { font-weight: 600; background: var(--dshe-bg-subtle); }\n.rs td { min-width: 72px; text-align: left; max-width: 240px; }\n.rs td[data-number] { text-align: right; }\n.rs sup { position: absolute; right: 2px; top: 0; font-weight: bold; }\n.rs [data-status=verified] { color: var(--formula); }\n.rs .rs-info { gap: 10px; justify-content: flex-start; }\n.rs .rs-info b { font-size: 12px; }\n.rs .rs-info span { color: var(--ink); }\n.rs .rs-info span::before { content: \"\"; border-left: 1px solid var(--rule); margin-right: 10px; }\n.rs b[data-status=verified], .rs [data-status=verified] sup { color: var(--dshe-success); }\n.rs [data-status=user_confirmed] { color: light-dark(#7740ac, #cd9eff); }\n.rs [data-status=pending] { color: var(--dshe-warn); }\n.rs [role=alert], .rs [data-status=conflict] { color: var(--dshe-error); }\n.rs .rs-review { border-left: 3px solid var(--rule); background: var(--dshe-bg-subtle); padding: 8px 10px; font-size: 12px; }\n.rs .rs-review[open] { border-color: var(--key); }\n.rs .rs-review summary { cursor: pointer; }\n.rs .rs-review code { color: var(--formula); font-weight: 600; margin-right: 10px; }\n.rs .rs-match { color: var(--dshe-warn); margin-left: 10px; }\n.rs .rs-match[data-all=true] { color: var(--key); }\n.rs .rs-review .rs-line { margin-top: 6px; justify-content: start; }\n.rs [data-changed] { box-shadow: inset 0 0 0 2px var(--dshe-success); }\n@media (prefers-reduced-motion: no-preference) {\n  .rs [data-changed] { animation: rs-pulse 1.5s ease-out; }\n  @keyframes rs-pulse { from { background-color: color-mix(in srgb, var(--dshe-success) 28%, var(--paper)); } }\n}\n@container (min-width: 900px) {\n  .rs [data-mode=both] { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n  .rs [data-mode=both] .rs-pane { max-height: 280px; }\n  .rs [data-mode=both] td { min-width: 68px; font-size: 12px; }\n}\n\n.dshe.rs-progress, .rs .rs-actions, .rs .rs-links {\n  display: flex; gap: 6px; align-items: center;\n}\n.dshe.rs-progress {\n  position: relative; gap: 12px; padding: 9px 12px;\n  background: var(--dshe-bg-subtle); border-bottom: 2px solid var(--dshe-border);\n  overflow: hidden;\n}\n.dshe.rs-progress time { margin-left: auto; font-variant-numeric: tabular-nums; }\n.dshe.rs-progress::after {\n  content: \"\"; position: absolute; left: 0; bottom: 0; width: 35%; height: 2px; background: var(--dshe-accent);\n}\n@media (prefers-reduced-motion: no-preference) {\n  .dshe.rs-progress::after { animation: rs-reading 1.8s ease-in-out infinite alternate; }\n  @keyframes rs-reading { to { transform: translateX(186%); } }\n}\n.dshe.rs-dialog {\n  width: min(96vw, 1600px); max-height: 94dvh; padding: clamp(10px, 2vw, 24px);\n  margin: 3dvh auto auto; border: 1px solid var(--dshe-border); border-radius: 10px;\n  background: var(--dshe-bg); color: var(--dshe-text); overflow: auto;\n}\n.dshe.rs-dialog::backdrop { background: rgb(15 27 39 / 55%); }\n.rs-dialog .rs .rs-pane { max-height: 61dvh; }\n@container (max-width: 899px) {\n  .rs-dialog .rs [data-mode=both] .rs-pane { max-height: 28dvh; }\n}\n.rs .rs-links {\n  overflow-x: auto; white-space: nowrap; font-size: 12px;\n  color: var(--dshe-muted); overscroll-behavior-inline: contain;\n}\n.rs .rs-links:not(.rs-delta) { height: 28px; }\n.rs .rs-links > * { flex: none; }\n.rs .rs-links button {\n  padding: 2px 7px; max-width: 85%; text-overflow: ellipsis; overflow: hidden;\n  background: var(--dshe-bg-subtle); border-color: transparent;\n}\n.rs .rs-links:not(.rs-delta) button { color: var(--key); background: var(--selection); }\n.rs .rs-links button:hover { border-color: currentColor; }\n.rs .rs-links b { color: var(--dshe-success); }\n.rs [data-input] { outline: 1px dashed var(--key); outline-offset: -2px; }\n.rs .rs-value button:disabled, .rs .rs-box button:disabled { opacity: 1; }\n\n.rs .rs-sim { container-type: inline-size; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; font-size: 13px; }\n.rs .rs-scope { padding-block: 7px; border-block: 1px solid var(--rule); }\n.rs .rs-scope select { max-width: min(260px, 67cqi); font-weight: 600; }\n.rs .rs-excluded { color: var(--dshe-warn); }\n.rs .rs-sim-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }\n.rs .rs-controls { display: grid; gap: 10px; align-content: start; }\n.rs .rs-controls button { border: 0; color: var(--key); padding: 3px; }\n.rs .rs-control { display: grid; gap: 10px; align-items: center; grid-template-columns: minmax(60px,1fr) minmax(64px,1.8fr) 94px; }\n.rs .rs-control input[type=range] { width: 100%; margin: 0; padding: 0; cursor: pointer; accent-color: var(--key); }\n.rs .rs-control span { display: flex; align-items: center; padding-right: 5px; border: 1px solid var(--rule); border-radius: 5px; }\n.rs .rs-control input[type=number] { width: 100%; height: 30px; text-align: right; }\n.rs .rs-sim :is(input,button,select):focus-visible { outline: 2px solid var(--key); outline-offset: 1px; }\n.rs .rs-result { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; padding: 8px 12px; color: var(--key); background: var(--selection); }\n.rs .rs-result strong { margin-inline-start: auto; font-size: 22px; line-height: 1.35; }\n.rs .rs-outcome { min-width: 0; }\n.rs .rs-ledger { overflow: auto; }\n.rs .rs-ledger :is(td,th) { min-width: 0; border-right: none; white-space: nowrap; padding: 6px 9px; text-align: right; }\n.rs .rs-ledger :is(td,th):first-child { text-align: left; }\n.rs .rs-ledger th { background: none; }\n.rs .rs-ledger td:nth-child(3) { color: var(--key); }\n.rs .rs-sim-actions { justify-content: flex-start; }\n.rs .rs-sim-actions .rs-save { margin-inline-start: auto; }\n.rs .rs-compare { display: grid; gap: 6px; padding: 10px 0; border-block: 1px solid var(--rule); }\n.rs .rs-case { display: grid; gap: 10px; align-items: center; grid-template-columns: minmax(0,2fr) minmax(0,3fr) 164px; }\n.rs .rs-case button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; color: var(--key); }\n.rs .rs-case button[aria-pressed=true] { background: var(--selection); border-color: var(--key); font-weight: 600; }\n.rs .rs-case > span:last-child { text-align: right; }\n.rs .rs-case > div { height: 16px; position: relative; }\n.rs .rs-case > div span { position: absolute; width: 1px; height: 100%; background: var(--dshe-muted); }\n.rs .rs-case i { position: absolute; top: 4px; height: 8px; background: var(--key); }\n.rs .rs-case i[data-loss=true] { background: light-dark(#a24d25,#edaf86); }\n@container (min-width: 710px) {\n  .rs .rs-sim-body { grid-template-columns: minmax(290px, 4fr) minmax(0, 5fr); gap: 24px; }\n}\n@container (max-width: 480px) {\n  .rs .rs-case { grid-template-columns: minmax(0,1fr) auto; }\n  .rs .rs-case > div { grid-row: 2; grid-column: 1 / -1; }\n  .rs .rs-control { gap: 4px; }\n}\n";
 		// src/client/styles.ts
 		/**
 		* Theme-aware styles for the excel_* toolviews.
@@ -9342,282 +11726,6 @@ window.__ModuleLoader__.load({
   .dshe-old { text-decoration: line-through; }
 }
 `;
-		// src/client/locale.ts
-		/**
-		* Client-side copy for the excel_* tool cards.
-		*
-		* DSH's Web GUI has its own locale preference (Settings → General). The Host
-		* tool output is translated by the plugin's `language` config, while the card
-		* chrome is translated here so a card never mixes a Chinese heading with an
-		* English conversation. The two settings are independent on purpose.
-		*/
-		const LOCALE_NS = "dsh-excel-chat";
-		let translate = (key) => key;
-		/** Bound once in apply(); a late-arriving locale register keeps this identity. */
-		function setTranslator(next) {
-			translate = next ?? ((key) => key);
-		}
-		function t(key, params) {
-			return translate(key, params);
-		}
-		const LOCALE_DICTS = {
-			zh: {
-				"能力清单": "能力清单",
-				"workbench": "工作台",
-				"nActions": "{count} 项可执行",
-				"sheets": "工作表",
-				"alerts": "重点",
-				"warns": "提醒",
-				"infos": "信息",
-				"fillComposer": "填入对话",
-				"filled": "✓ 已填入",
-				"filledTip": "✓ 已填入输入框",
-				"menuNote": "直接回复编号，或把示例话术发给我即可；做完不满意可以用 excel_undo 回滚。",
-				"dataInsight": "数据洞察",
-				"insight": "数据洞察",
-				"findings": "{sheet} · {count} 条发现",
-				"nextSteps": "建议下一步",
-				"noFindings": "未发现问题。",
-				"formulaHealth": "公式体检",
-				"autofix": "公式体检与自动修复",
-				"healthScore": "健康分 {score}",
-				"fixedCount": "修复 {count} 处",
-				"beforeAnomalies": "修复前异常",
-				"afterAnomalies": "修复后异常",
-				"consistent": "✓ 公式一致",
-				"cell": "单元格",
-				"before": "修复前",
-				"after": "修复后",
-				"formulaKind": "公式",
-				"open": "打开",
-				"result": "结果",
-				"fullscreen": "全屏查看",
-				"exitFullscreen": "退出全屏（Esc）",
-				"sheetCount": "{count} 个工作表",
-				"editable": "可直接编辑",
-				"inlineSave": "改完回车：变更会通过对话让 agent 执行 set 并重新预览",
-				"inPlaceSave": "改完回车 = 就地保存本地文件（自动备份 .bak，可撤销）",
-				"undo": "撤销本次修改",
-				"saveFailed": "保存失败：{message}",
-				"rolledBack": "已回滚：{message}",
-				"rollbackFailed": "回滚失败：{message}",
-				"gridTruncatedInline": "表格较大：已显示前 {rows} 行 × {cols} 列，点「全屏」可看更多（{fullRows} 行 × {fullCols} 列）",
-				"gridTruncatedFull": "表格较大：已显示前 {rows} 行 × {cols} 列，已达全屏显示上限",
-				"gridInitFailed": "网格初始化失败：{message}",
-				"sheetMismatch": "当前工作表无法对应到文件里的表（可能被改名或新建），改动未提交；请切回原有工作表。",
-				"setInstruction": "请把 {cell} 的值改成 {value}，用 excel_operate 的 set 执行，完成后用 excel_read 重新预览并回复“完成”。",
-				"savedInPlace": "已就地保存：{message}",
-				"unknownError": "未知错误",
-				"commandNotReady": "命令服务未就绪",
-				"commandUnexpected": "命令服务返回了意外的结果",
-				"find": "查找",
-				"nMatches": "{count} 处匹配",
-				"sheetsSearched": "扫描 {count} 个工作表",
-				"cellsSearched": "扫描 {count} 个单元格",
-				"truncated": "仅显示前 {count} 条（共 {total} 条）",
-				"sheetCol": "工作表",
-				"cellCol": "单元格",
-				"valueCol": "值",
-				"formulaCol": "公式",
-				"matchedCol": "命中",
-				"noMatches": "没有找到匹配项",
-				"excelRead": "Excel 读取",
-				"excelPreview": "Excel 预览",
-				"tableSummary": "{sheet} · {rows} 行 × {cols} 列 · {formulas} 个公式",
-				"rawResult": "文本结果",
-				"menuSummary": "{count} 项可执行",
-				"insightSummary": "{alerts} 重点 · {warns} 提醒 · {infos} 信息",
-				"profile": "结构画像",
-				"profileEmpty": "没有可展示的表结构",
-				"profileSummary": "{sheet} · {rows} 行 × {cols} 列 · {formulas} 个公式",
-				"moreSheets": "另有 {count} 个工作表",
-				"profileSheetMeta": "{rows} 行 × {cols} 列 · 表头第 {row} 行 · {formulas} 个公式",
-				"profileSheetMetaNoHeader": "{rows} 行 × {cols} 列 · 未识别表头 · {formulas} 个公式",
-				"profileNoColumns": "没有可展示的列",
-				"profileCol": "列",
-				"profileHeader": "表头",
-				"profileType": "类型",
-				"profileNonEmpty": "非空",
-				"profileMissing": "缺失",
-				"profileUnique": "唯一",
-				"profileSample": "范围 / 样例",
-				"profileMoreColumns": "另有 {count} 列未显示",
-				"dtype_string": "文本",
-				"dtype_number": "数字",
-				"dtype_date": "日期",
-				"dtype_boolean": "布尔",
-				"dtype_mixed": "混合",
-				"dtype_empty": "空",
-				"dtype_unknown": "未知",
-				"semanticProfile": "语义画像",
-				"semanticSummary": "{sheet} · 粒度 {grain} · {measures} 指标",
-				"semanticEmpty": "没有可展示的语义画像",
-				"grainLabel": "粒度",
-				"derivedMetrics": "派生指标",
-				"joinKeys": "关联键",
-				"noJoinKeys": "未发现跨表关联键",
-				"roleTime": "时间",
-				"roleDimension": "维度",
-				"roleMeasure": "指标",
-				"roleId": "标识",
-				"roleUnknown": "未分类",
-				"formulaErrorsSummary": "{errors} 个错误 · {anomalies} 处异常",
-				"formulaAnomaliesSummary": "{count} 处异常",
-				"noFormulaAnomalies": "未发现公式异常",
-				"formulaCountBadge": "{count} 个公式",
-				"cyclesFound": "{count} 处循环引用",
-				"expectedActual": "期望 → 实际",
-				"moreAnomalies": "另有 {count} 条异常未显示",
-				"dependencyTrace": "依赖追踪",
-				"traceSummary": "{cell} · 上游 {up} · 下游 {down}",
-				"traceDepth": "第 {depth} 层",
-				"traceDepthTruncated": "已到深度上限",
-				"traceTruncated": "仅显示前 {count} 个节点（共 {total} 个）",
-				"precedents": "引用（上游）",
-				"dependents": "被引用（下游）",
-				"noPrecedents": "没有上游引用",
-				"noDependents": "没有下游引用",
-				"originCell": "起点单元格",
-				"workbookDiff": "工作簿对比",
-				"diffSame": "内容一致",
-				"diffSummary": "+{added} 新增 · -{removed} 删除 · ~{changed} 修改",
-				"nDiffs": "{count} 处差异",
-				"kindAdded": "新增",
-				"kindRemoved": "删除",
-				"kindChanged": "修改",
-				"diffKind": "变更",
-				"moreDiffs": "仅显示前 {count} 条（共 {total} 条）",
-				"workbookDiffEmpty": "两个工作簿的单元格内容完全一致"
-			},
-			en: {
-				"能力清单": "Capability menu",
-				"workbench": "Workbench",
-				"nActions": "{count} ready to run",
-				"sheets": "Sheets",
-				"alerts": "Critical",
-				"warns": "Warnings",
-				"infos": "Info",
-				"fillComposer": "Use in chat",
-				"filled": "✓ Added",
-				"filledTip": "✓ Added to the composer",
-				"menuNote": "Reply with a number or send an example; excel_undo rolls a change back.",
-				"dataInsight": "Data insight",
-				"insight": "Data insight",
-				"findings": "{sheet} · {count} findings",
-				"nextSteps": "Suggested next steps",
-				"noFindings": "No issues found.",
-				"formulaHealth": "Formula health",
-				"autofix": "Formula health & auto-repair",
-				"healthScore": "Health {score}",
-				"fixedCount": "{count} fixed",
-				"beforeAnomalies": "Before",
-				"afterAnomalies": "After",
-				"consistent": "✓ Formulas agree",
-				"cell": "Cell",
-				"before": "Before",
-				"after": "After",
-				"formulaKind": "formula",
-				"open": "Open",
-				"result": "Result",
-				"fullscreen": "Full screen",
-				"exitFullscreen": "Exit full screen (Esc)",
-				"sheetCount": "{count} sheets",
-				"editable": "Editable inline",
-				"inlineSave": "Enter after an edit sends the change to the agent to apply and re-preview",
-				"inPlaceSave": "Enter after an edit saves the file in place (.bak kept; reversible)",
-				"undo": "Undo last edit",
-				"saveFailed": "Save failed: {message}",
-				"rolledBack": "Rolled back: {message}",
-				"rollbackFailed": "Rollback failed: {message}",
-				"gridTruncatedInline": "Large sheet: showing the first {rows} rows × {cols} columns; use Full screen for up to {fullRows} × {fullCols}",
-				"gridTruncatedFull": "Large sheet: showing the first {rows} rows × {cols} columns (full-screen limit)",
-				"gridInitFailed": "Grid failed to start: {message}",
-				"sheetMismatch": "The active sheet cannot be matched to a sheet in the file (renamed or added); edit not submitted. Switch back to the original sheet.",
-				"setInstruction": "Change the value of {cell} to {value} with excel_operate set, then re-preview with excel_read and reply \"done\".",
-				"savedInPlace": "Saved in place: {message}",
-				"unknownError": "unknown error",
-				"commandNotReady": "Command service is not ready",
-				"commandUnexpected": "The command service returned an unexpected result",
-				"find": "Find",
-				"nMatches": "{count} matches",
-				"sheetsSearched": "{count} sheets scanned",
-				"cellsSearched": "{count} cells scanned",
-				"truncated": "Showing the first {count} of {total}",
-				"sheetCol": "Sheet",
-				"cellCol": "Cell",
-				"valueCol": "Value",
-				"formulaCol": "Formula",
-				"matchedCol": "Match",
-				"noMatches": "No matches found",
-				"excelRead": "Excel read",
-				"excelPreview": "Excel preview",
-				"tableSummary": "{sheet} · {rows} rows × {cols} columns · {formulas} formulas",
-				"rawResult": "Text result",
-				"menuSummary": "{count} actions",
-				"insightSummary": "{alerts} critical · {warns} warnings · {infos} info",
-				"profile": "Structure profile",
-				"profileEmpty": "No sheet structure to show",
-				"profileSummary": "{sheet} · {rows} rows × {cols} columns · {formulas} formulas",
-				"moreSheets": "{count} more sheets",
-				"profileSheetMeta": "{rows} rows × {cols} columns · header row {row} · {formulas} formulas",
-				"profileSheetMetaNoHeader": "{rows} rows × {cols} columns · no header row detected · {formulas} formulas",
-				"profileNoColumns": "No columns to show",
-				"profileCol": "Col",
-				"profileHeader": "Header",
-				"profileType": "Type",
-				"profileNonEmpty": "Non-empty",
-				"profileMissing": "Missing",
-				"profileUnique": "Unique",
-				"profileSample": "Range / sample",
-				"profileMoreColumns": "{count} more columns not shown",
-				"dtype_string": "Text",
-				"dtype_number": "Number",
-				"dtype_date": "Date",
-				"dtype_boolean": "Boolean",
-				"dtype_mixed": "Mixed",
-				"dtype_empty": "Empty",
-				"dtype_unknown": "Unknown",
-				"semanticProfile": "Semantic profile",
-				"semanticSummary": "{sheet} · grain {grain} · {measures} measures",
-				"semanticEmpty": "No semantic profile to show",
-				"grainLabel": "Grain",
-				"derivedMetrics": "Derived metrics",
-				"joinKeys": "Join keys",
-				"noJoinKeys": "No cross-sheet join keys",
-				"roleTime": "Time",
-				"roleDimension": "Dimension",
-				"roleMeasure": "Measure",
-				"roleId": "ID",
-				"roleUnknown": "Unknown",
-				"formulaErrorsSummary": "{errors} errors · {anomalies} anomalies",
-				"formulaAnomaliesSummary": "{count} anomalies",
-				"noFormulaAnomalies": "No formula anomalies",
-				"formulaCountBadge": "{count} formulas",
-				"cyclesFound": "{count} circular references",
-				"expectedActual": "Expected → actual",
-				"moreAnomalies": "{count} more anomalies not shown",
-				"dependencyTrace": "Dependency trace",
-				"traceSummary": "{cell} · up {up} · down {down}",
-				"traceDepth": "depth {depth}",
-				"traceDepthTruncated": "Depth limit reached",
-				"traceTruncated": "Showing first {count} of {total} nodes",
-				"precedents": "Precedents",
-				"dependents": "Dependents",
-				"noPrecedents": "No precedents",
-				"noDependents": "No dependents",
-				"originCell": "Origin cell",
-				"workbookDiff": "Workbook diff",
-				"diffSame": "No differences",
-				"diffSummary": "+{added} added · -{removed} removed · ~{changed} changed",
-				"nDiffs": "{count} differences",
-				"kindAdded": "Added",
-				"kindRemoved": "Removed",
-				"kindChanged": "Changed",
-				"diffKind": "Change",
-				"moreDiffs": "Showing first {count} of {total}",
-				"workbookDiffEmpty": "Cell content is identical in both workbooks"
-			}
-		};
 		// src/client/components.tsx
 		/**
 		* Presentation for the settled excel_* tool results.
@@ -10803,6 +12911,12 @@ window.__ModuleLoader__.load({
 		* results render as an old→new repair diff. Menu examples and insight advice
 		* are one click away from becoming a composer draft.
 		*/
+		const RESHEET_TOOLS = /* @__PURE__ */ new Set([
+			"excel_resheet",
+			"excel_review_recovery",
+			"excel_recalculate",
+			"excel_resheet_export"
+		]);
 		/** Tools whose settled result is a cell table (excel_read / excel_preview). */
 		const TABLE_TOOLS = /* @__PURE__ */ new Set(["excel_read", "excel_preview"]);
 		/** Tools whose settled result is a report/summary object. */
@@ -10833,16 +12947,15 @@ window.__ModuleLoader__.load({
 			"locale"
 		];
 		const Spreadsheet = window.x_spreadsheet ?? void 0 ?? xspreadsheet_exports;
-		/** Call the command service across both host shapes and return its outcome. */
-		async function runCommand(line, sessionId) {
+		async function runCommand(line, sessionId, phasedView) {
 			if (commandsRemote === null) throw new Error(t("commandNotReady"));
-			const value = "has" in commandsRemote && typeof commandsRemote.has === "function" ? await commandsRemote.execute(line, []) : await commandsRemote.execute(sessionId, line);
-			const result = value.value?.result ?? value.result;
+			const result = await executeCommand(commandsRemote, line, sessionId, phasedView);
 			if (result === void 0 || typeof result.kind !== "string") throw new Error(t("commandUnexpected"));
 			return result;
 		}
 		/** Set once by the client plugin body; used by the toolview for in-place edits. */
 		let commandsRemote = null;
+		let workbenchConnection;
 		function settledText(block) {
 			if (!("kind" in block)) return null;
 			return block.content.map((item) => item.type === "text" ? item.text : JSON.stringify(item)).join("\n") || null;
@@ -11037,9 +13150,11 @@ window.__ModuleLoader__.load({
 		}
 		/** Toolview for one excel_* tool: spreadsheet grid, report card, or fallback. */
 		function ExcelToolView(props) {
+			const phasedView = "phase" in props && props.phase === "result";
 			const { toolName, block, inputActions, openFile } = props;
 			const [savedNote, setSavedNote] = (0, react.useState)(null);
 			const [dataVersion, setDataVersion] = (0, react.useState)(0);
+			const [sheetCounts, setSheetCounts] = (0, react.useState)();
 			/** Local display values kept after an in-place edit so undo can restore them. */
 			const [overrides, setOverrides] = (0, react.useState)({});
 			/** The last in-place edit; `/excel-undo` reverts exactly one edit. */
@@ -11068,9 +13183,51 @@ window.__ModuleLoader__.load({
 			}, [text]);
 			const parsedSheets = parsed !== null && typeof parsed === "object" && Array.isArray(parsed.sheets) ? parsed.sheets : null;
 			const displaySheets = (0, react.useMemo)(() => parsedSheets === null ? null : applyCellOverrides(parsedSheets, overrides), [parsedSheets, overrides]);
-			if (text === null) return null;
+			if (text === null) return toolName === "excel_resheet" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecoveringView, {}) : null;
 			const canEdit = TABLE_TOOLS.has(toolName) && typeof inputActions?.setDraft === "function";
 			const useText = typeof inputActions?.setDraft === "function" ? (value) => inputActions.setDraft(value) : void 0;
+			if (RESHEET_TOOLS.has(toolName) && parsed && typeof parsed === "object" && "recoveryId" in parsed) {
+				const result = parsed;
+				const current = sheetCounts?.recoveryId === result.recoveryId ? sheetCounts : result;
+				const summary = (current === result ? t("rsSnapshot") : "") + t("rsSummary", {
+					rows: result.rows,
+					columns: result.columns,
+					count: current.formulas,
+					conflicts: current.conflicts
+				});
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ToolCard, {
+					title: "ReSheet",
+					icon: "▦",
+					summary,
+					card,
+					tone: current.conflicts ? "warn" : "success",
+					children: [
+						result.timing?.parts && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+							className: "dshe-note",
+							children: t(result.timing.mode === "stitched" ? "rsStitched" : "rsSegments", {
+								parts: result.timing.parts,
+								calls: result.timing.calls
+							})
+						}),
+						result.outputPath && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+							className: "dshe-btn",
+							type: "button",
+							onClick: () => openFile?.(result.outputPath),
+							children: result.outputPath
+						}),
+						result.previewOnly && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+							className: "dshe-note",
+							children: t("rsPreview")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(ReSheetView, {
+							id: result.recoveryId,
+							openFile,
+							onCounts: setSheetCounts,
+							run: (payload) => phasedView && workbenchConnection?.rpc?.call ? runWorkbench(workbenchConnection, String(props.sessionId), payload) : runCommand("/excel-resheet " + JSON.stringify(payload), String(props.sessionId), phasedView)
+						}, result.recoveryId)
+					]
+				});
+			}
 			if (TABLE_TOOLS.has(toolName) && parsed !== null) {
 				const value = parsed;
 				const tableTitle = toolName === "excel_preview" ? t("excelPreview") : t("excelRead");
@@ -11101,7 +13258,7 @@ window.__ModuleLoader__.load({
 								path: filePath,
 								cell: cellId,
 								value: newValue
-							})}`, String(props.sessionId));
+							})}`, String(props.sessionId), phasedView);
 							if (result.kind === "success") {
 								undoTarget.current = {
 									id: cellId,
@@ -11125,7 +13282,7 @@ window.__ModuleLoader__.load({
 					const rollback = async () => {
 						if (!filePath || !commandsRemote) return;
 						try {
-							const result = await runCommand(`/excel-undo ${JSON.stringify({ path: filePath })}`, String(props.sessionId));
+							const result = await runCommand(`/excel-undo ${JSON.stringify({ path: filePath })}`, String(props.sessionId), phasedView);
 							if (result.kind === "success") {
 								const target = undoTarget.current;
 								if (target !== null) {
@@ -11289,6 +13446,7 @@ window.__ModuleLoader__.load({
 		}
 		/** Client plugin body: register the excel_* toolviews into the details column. */
 		function apply(ctx) {
+			workbenchConnection = ctx.get("connection");
 			commandsRemote = ctx.get("remote.commands") ?? null;
 			if (ctx.locale !== void 0) {
 				const locale = ctx.locale;
@@ -11303,13 +13461,14 @@ window.__ModuleLoader__.load({
 			document.head.appendChild(sheets);
 			const views = document.createElement("style");
 			views.dataset.plugin = "dsh-excel-chat-views";
-			views.textContent = TOOLVIEW_CSS;
+			views.textContent = TOOLVIEW_CSS + _css_feca06c5a2fa_default;
 			document.head.appendChild(views);
 			ctx.effect(() => () => {
 				sheets.remove();
 				views.remove();
 			}, "dsh-excel-chat: styles");
 			for (const tool of [
+				...RESHEET_TOOLS,
 				...TABLE_TOOLS,
 				...SUMMARY_TOOLS,
 				...FIND_TOOLS,
