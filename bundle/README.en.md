@@ -1,53 +1,46 @@
-# dsh-excel-chat — talk to Excel, get the work done
+# DSH ExcelChat · Edit workbooks and recover tables from screenshots
 
-**[简体中文](README.md) | English**
+Use plain language in **DeepSeek Harness** to edit Excel files, check formulas and inspect cell-level changes. With **ReSheet**, you can also start from a screenshot, edit a number on the image and export a recalculating workbook.
+
+[简体中文](https://github.com/hccccc01333/dsh-excel-chat/blob/master/bundle/README.md) · [GitHub](https://github.com/hccccc01333/dsh-excel-chat) · [Release notes](https://github.com/hccccc01333/dsh-excel-chat/releases)
 
 [![npm version](https://img.shields.io/npm/v/dsh-excel-chat)](https://www.npmjs.com/package/dsh-excel-chat)
 [![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat)](https://github.com/hccccc01333/dsh-excel-chat/releases)
 [![license](https://img.shields.io/github/license/hccccc01333/dsh-excel-chat)](https://github.com/hccccc01333/dsh-excel-chat/blob/master/LICENSE)
 
-![dsh-excel-chat](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/assets/banner.png)
-
-![Capability overview](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/assets/feature-grid.png)
-
-A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin for working
-on Excel in plain language. Say "add a margin formula in column D, bold the header, freeze
-the first row, add a filter" and the agent calls `excel_operate` to do it. **Every edit is
-followed by an automatic formula check**, and you can also ask it to "find what's wrong
-with this sheet" and have it repaired deterministically. It all happens in the
-conversation — no Excel UI to learn.
-
-## Two things that set it apart
-
-**1. It checks the formulas after every edit, instead of declaring victory.**
-The annoying part of Excel is not writing a formula — it is a formula being **silently
-broken**: a fill handle that shortens a range, a row insert that shifts references, a
-failed lookup returning `#N/A`. Excel reports nothing; the numbers just start being wrong.
-This plugin runs a formula check after every `excel_operate` / `excel_task` (column
-pattern consistency, hardcoded cells, empty gaps, circular references, error values), can
-repair what it finds with a deterministic fixer, and shows you the before/after diff.
-`excel_undo` rolls an entire edit back from the audit log.
-
-**2. The core capabilities do not need Excel installed.**
-Formula checking and repair, reading and writing, styling, subtotals, merges, mail merge
-and image embedding are **implemented at the XML layer**, so they run on macOS, Linux and
-Windows alike. Only chart creation and editing, native pivot tables, chart PNG export,
-visual review and PDF export need Windows with a local Excel install (via COM).
-
 ## Install
 
-Requires DeepSeek Harness (the `dsh` CLI or the desktop app).
+Install this plugin into the DeepSeek Harness profile you use. Replace `demo` with your profile name. The core spreadsheet tools run on Node.js 24.9+ without a local Excel installation.
 
 ```sh
 dsh plugin --profile demo add dsh-excel-chat
 dsh web --profile demo
 ```
 
-Installing from source or a local directory also works (`prepare` builds it for you):
+Restart an already running DSH session after installation. Run `/excel-doctor` if the tools are missing.
 
-```sh
-dsh plugin --profile demo add ./bundle
-```
+## Try ReSheet with a sales screenshot
+
+![Sample sales table showing unit prices, quantities, costs and margins](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-sales.png)
+
+1. [Open the sample PNG](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-sales.png) and attach it to a DSH conversation. You can also provide its absolute local path.
+2. Ask **“Recover this screenshot as an editable Excel workbook. Check the formulas and flag uncertain readings.”**
+3. Open the ReSheet card and double-click the quantity in **C2**. Change **50** to **60** and press Enter.
+
+| Product A | Sales | Total cost | Profit | Margin |
+| --- | ---: | ---: | ---: | ---: |
+| 50 units | 5,000 | 3,000 | 2,000 | 40% |
+| 60 units | 6,000 | 3,600 | 2,400 | 40% |
+
+Open **Calculator** to try a 10% unit cost reduction before applying it. Choose **Export Excel** to save formulas such as `=B2*C2`. The **Original** sheet keeps the initial transcription.
+
+**Check the evidence.** A screenshot shows results, so several formulas may fit. Review mismatches before relying on the output. [Try a sample with a conflicting total](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-conflict.png).
+
+The default vision mode sends the screenshot to your configured vision service. For sensitive material, use a local file path with Windows `local` OCR. Pasting an image in chat may also send it to the chat model. [Recognition options and privacy](#resheet-screenshot-recovery).
+
+## Working with an existing workbook
+
+Ask “Add a margin formula, freeze the header and show the changed cells.” ExcelChat checks for broken references, inconsistent formulas and hardcoded values after edits. Use `/excel-undo` to roll back the last audited operation.
 
 ### Slash commands
 

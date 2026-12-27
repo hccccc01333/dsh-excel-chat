@@ -1,60 +1,47 @@
-# dsh-excel-chat — 和 Excel 对话，把活干完
+# DSH ExcelChat · 聊天改表，截图复活
 
-**简体中文 | [English](README.en.md)**
+在 **DeepSeek Harness** 里用自然语言编辑 Excel、核验公式、查看单元格差异。只有一张截图也能用 **ReSheet 截图复活** 还原表格，直接改图上的数字，再导出带公式的 Excel。
+
+[English](https://github.com/hccccc01333/dsh-excel-chat/blob/master/bundle/README.en.md) · [GitHub 源码](https://github.com/hccccc01333/dsh-excel-chat) · [版本说明](https://github.com/hccccc01333/dsh-excel-chat/releases)
 
 [![npm version](https://img.shields.io/npm/v/dsh-excel-chat)](https://www.npmjs.com/package/dsh-excel-chat)
 [![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat)](https://github.com/hccccc01333/dsh-excel-chat/releases)
 [![license](https://img.shields.io/github/license/hccccc01333/dsh-excel-chat)](https://github.com/hccccc01333/dsh-excel-chat/blob/master/LICENSE)
 [![dsh.so 风险评级与安装验证](https://www.dsh.so/badge/dsh-excel-chat.svg)](https://www.dsh.so/artifact/dsh-excel-chat/)
 
-<sub>第三方（[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/)）对发布版本做静态安全扫描与
-安装运行验证：当前 **风险 low**、0 条严重/高危/中危发现、未检测到外部凭据。</sub>
-
-![dsh-excel-chat](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/assets/banner.png)
-
-![能力一览](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/assets/feature-grid.png)
-
-在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里用自然语言
-操作 Excel：说一句「给 D 列加毛利公式、表头加粗、冻结首行、加筛选」，agent 会自动
-调用 `excel_operate` 完成；**每次编辑后自动体检公式有没有被弄坏**，也可以让它
-「检查这个表哪里算错了」并确定性修复。全程在对话里完成，不用记 Excel 的操作路径。
-
-## 两个不一样的地方
-
-**一、编辑后自动体检，而不是改完就交差。**
-Excel 最烦的不是不会写公式，而是公式被**静默弄坏**——拖拽填充把范围截短、插入行后
-引用错位、查找失败返回 `#N/A`，Excel 不报错，只是数字开始不对。本插件在每次
-`excel_operate` / `excel_task` 之后自动跑一遍公式体检（列内 pattern 一致性、硬编码、
-空行断链、循环引用、错误值），发现问题可以用确定性修复器改回来，并把修复前后差异
-摆给你看。`excel_undo` 还能按审计日志整体回滚。
-
-**二、核心能力不依赖本机装 Excel。**
-公式校验/修复、读写、样式、汇总、合并、邮件合并、插入图片都是**纯 XML 层实现**，
-在 macOS / Linux / Windows 上都能跑。只有图表创建改参、原生数据透视表、图表导出
-PNG、视觉评审、PDF 导出需要 Windows + 本机 Excel（走 COM）。
-
 ## 安装
 
-前提：已安装 DeepSeek Harness（`dsh` CLI 或桌面端）。
+这是 DeepSeek Harness 插件。把下面的 `demo` 换成你使用的配置名。核心表格功能需要 Node.js 24.9 或更高版本，无需安装 Excel。
 
 ```sh
 dsh plugin --profile demo add dsh-excel-chat
 dsh web --profile demo
 ```
 
-<sub>**想让我们知道有人在用？** 官方命令不上报任何东西，所以我们看不见使用者 ——
-[公开安装计数](https://deepseek1024.com/plugins/hccccc01333/dsh-excel-chat)至今是 0。
-换成社区市场的可追踪 CLI 即可（命令与官方**完全等价**，只是额外上报一条**匿名**安装结果）：</sub>
+如果 DSH 已在运行，安装后重启。找不到工具时，在对话中运行 `/excel-doctor`。
 
-> `npx dsh1024 plugin --profile demo add dsh-excel-chat`
+## 用一张销售截图试试 ReSheet
 
-<sub>第三方工具（MIT），不是本项目的依赖。不想用就忽略，官方命令一直有效。</sub>
+![商品利润表样例，包含单价、销量、销售额、成本、利润和利润率](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-sales.png)
 
-从源码或本地目录安装也可以（`prepare` 会自动构建）：
+1. [打开示例 PNG](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-sales.png)，将图片发到 DSH 对话中，也可以提供图片的本机绝对路径。
+2. 发送 **“把这张截图恢复成可编辑的 Excel，推断公式，标出需要核对的地方。”**
+3. 展开 ReSheet 卡片，双击原图中商品 A 的销量 **C2**，把 **50** 改为 **60**，按回车。
 
-```sh
-dsh plugin --profile demo add ./bundle
-```
+| 商品 A | 销售额 | 总成本 | 利润 | 利润率 |
+| --- | ---: | ---: | ---: | ---: |
+| 销量 50 | 5,000 | 3,000 | 2,000 | 40% |
+| 销量 60 | 6,000 | 3,600 | 2,400 | 40% |
+
+点 **试算**，可以先看单位成本降低 10% 后的利润，再决定是否应用。点 **导出 Excel**，销售额会保留 `=B2*C2` 这样的公式，**Original** 工作表保留初始识别文本。
+
+**核对公式依据。** 截图只显示结果，多种公式可能得到相同数值。遇到冲突，先对照原图再决定是否采用公式。[用含错误总价的样图体验冲突提示](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-conflict.png)。
+
+默认视觉模式会把截图发给配置的视觉服务。敏感表格建议使用本机图片路径和 Windows 本地 OCR。直接粘贴到聊天里的图片也可能随消息发送给会话模型。[查看识别模式与隐私说明](#resheet-截图复活)。
+
+## 已有 Excel 文件怎么用
+
+发送工作簿并说“加一列毛利率，冻结表头，列出改动的单元格”。ExcelChat 会检查引用失效、同列公式不一致和硬编码等问题。用 `/excel-undo` 可以回滚上一次有审计记录的操作。
 
 ## 5 分钟上手
 

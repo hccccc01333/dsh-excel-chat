@@ -1,6 +1,8 @@
-# dsh-excel-chat — talk to Excel, get the work done
+# DSH ExcelChat · Edit workbooks and recover tables from screenshots
 
-**[简体中文](README.md) | English**
+Use plain language in **DeepSeek Harness** to edit Excel files, check formulas and inspect cell-level changes. With **ReSheet**, you can also start from a screenshot, edit a number on the image and export a recalculating workbook.
+
+[Install](#five-minute-start) · [ReSheet guide](#resheet-screenshot-recovery) · [Tools](#tools) · [简体中文](README.md)
 
 [![npm version](https://img.shields.io/npm/v/dsh-excel-chat?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/dsh-excel-chat)
 [![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/releases)
@@ -17,35 +19,35 @@
 [![issues welcome](https://img.shields.io/badge/issues-welcome-2ea44f?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/issues)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square&logo=git&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/pulls)
 
-<sub>A third party ([dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/)) statically scans each
-release and verifies it installs and runs: currently **risk low**, 0 critical/high/medium
-findings, no external credentials detected.</sub>
+<sub>[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/) lists third-party scan and installation results by version.</sub>
 
-![dsh-excel-chat banner](assets/banner.png)
+## Try ReSheet with a sales screenshot
 
-Work on Excel in plain language inside
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): say "add a margin
-formula in column D, bold the header, freeze the first row, add a filter" and the agent
-calls `excel_operate` to do it. Every edit is followed by an automatic formula check, and
-you can also ask it to "find what's wrong with this sheet" and repair it. Everything
-happens in the conversation — there is no Excel UI to memorise.
+![Sample sales table showing unit prices, quantities, costs and margins](examples/resheet-sales.png)
 
-**TL;DR:** Edit Excel in plain language inside DeepSeek Harness, with automatic formula checks, cell-level diffs, and an audit log you can roll back.
+1. [Open the sample PNG](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-sales.png) and attach it to a DSH conversation. You can also provide its absolute local path.
+2. Ask **“Recover this screenshot as an editable Excel workbook. Check the formulas and flag uncertain readings.”**
+3. Open the ReSheet card and double-click the quantity in **C2**. Change **50** to **60** and press Enter.
 
-What changed in each version is in the [CHANGELOG](CHANGELOG.md), and the release notes
-are on [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases).
+| Product A | Sales | Total cost | Profit | Margin |
+| --- | ---: | ---: | ---: | ---: |
+| 50 units | 5,000 | 3,000 | 2,000 | 40% |
+| 60 units | 6,000 | 3,600 | 2,400 | 40% |
 
-![dsh-excel-chat capability overview](assets/feature-grid.png)
+Open **Calculator** to try a 10% unit cost reduction before applying it. Choose **Export Excel** to save formulas such as `=B2*C2`. The **Original** sheet keeps the initial transcription.
 
-Want to see it run first? Clone the repo and run `npm run demo` — it walks the sample
-workbook through **edit → check → repair → verify → output** and prints the engine's real
-output. No model and no `dsh` install needed. Full output and the walkthrough are in
-[Five-minute start](#five-minute-start).
+**Check the evidence.** A screenshot shows results, so several formulas may fit. Review mismatches before relying on the output. [Try a sample with a conflicting total](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-conflict.png).
 
-<sub>The demo that used to sit here was recorded on 2026-08-15 (around v0.23). The UI and the
-operation catalogue have both moved on since, so it had become more misleading than useful.
-What updates with the version now is `npm run demo`, and a test pins its output — drop a
-stage, or let the repair stop working, and the test goes red. A fresh UI recording is welcome.</sub>
+The default vision mode sends the screenshot to your configured vision service. For sensitive material, use a local file path with Windows `local` OCR. Pasting an image in chat may also send it to the chat model. [Recognition options and privacy](#resheet-screenshot-recovery).
+
+<details>
+<summary>See the workbook editing workflow</summary>
+
+![Example of a formula check and repair](assets/before-after.png)
+
+Run `npm run demo` in a checkout with dependencies installed to follow the edit, check and repair steps without a model or DSH.
+
+</details>
 
 ## Why this exists
 
@@ -70,6 +72,7 @@ genuinely drive Excel — charts, native pivot tables, PDF export — require Wi
 **v0.47.2**（2026-12-23）· [Full changelog](CHANGELOG.md) · [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases)
 ## Contents
 
+- [Try ReSheet](#try-resheet-with-a-sales-screenshot) · [Recognition and privacy](#resheet-screenshot-recovery) · [ReSheetBench](#resheetbench-acceptance-checks)
 - [Why this exists](#why-this-exists) · [What's new](#whats-new)
 - [In action](#in-action-tool-result-cards) · [Architecture](#architecture) · [Five-minute start](#five-minute-start)
 - [Tools](#tools) · [Benchmarks and reliability](#benchmarks-and-reliability)

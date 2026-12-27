@@ -1,12 +1,10 @@
 <p align="center"><img src=".github/readme/hero.svg" alt="dsh-excel-chat: Edit. Check. Show the diff." width="100%"></p>
 
-# dsh-excel-chat · Excel 操作与公式核验
+# DSH ExcelChat · 聊天改表，截图复活
 
-在 DeepSeek Harness 里用自然语言改 Excel。改完会检查公式有没有受损，还能看单元格差异和审计记录，不用等到打开工作簿才发现问题。
+在 **DeepSeek Harness** 里用自然语言编辑 Excel、核验公式、查看单元格差异。只有一张截图也能用 **ReSheet 截图复活** 还原表格，直接改图上的数字，再导出带公式的 Excel。
 
-**TL;DR：** 在 DeepSeek Harness 里用自然语言改 Excel，每次编辑自动核验公式，并留下可回滚的审计记录与单元格级差异。
-
-**[先跑一次示例（不需要装 dsh）](#readme-try-demo)** · [安装插件](#readme-install-plugin) · [English](README.en.md)
+**[安装插件](#readme-install-plugin) · [截图恢复指南](#resheet-截图复活) · [免安装示例](#readme-try-demo) · [English](README.en.md)**
 
 [![npm version](https://img.shields.io/npm/v/dsh-excel-chat?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/dsh-excel-chat)
 [![GitHub release](https://img.shields.io/github/v/release/hccccc01333/dsh-excel-chat?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/releases)
@@ -23,13 +21,35 @@
 [![issues welcome](https://img.shields.io/badge/issues-welcome-2ea44f?style=flat-square&logo=github&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/issues)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square&logo=git&logoColor=white)](https://github.com/hccccc01333/dsh-excel-chat/pulls)
 
-<sub>[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/) 提供针对发布版本的静态扫描与安装验证。</sub>
+<sub>[dsh.so](https://www.dsh.so/artifact/dsh-excel-chat/) 提供按版本查看的第三方扫描与安装验证结果。</sub>
 
-<img src="assets/before-after.png" alt="示例工作簿的公式异常检出与修复前后对照" width="820">
+## 用一张销售截图试试 ReSheet
 
-上图展示的是示例工作簿，不是现场客户数据。示例需要 Node ≥ 24.9；图表、原生透视表和 PDF 导出另需 Windows 和本机 Excel。
+![商品利润表样例，包含单价、销量、销售额、成本、利润和利润率](examples/resheet-sales.png)
 
----
+1. [打开示例 PNG](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-sales.png)，将图片发到 DSH 对话中，也可以提供图片的本机绝对路径。
+2. 发送 **“把这张截图恢复成可编辑的 Excel，推断公式，标出需要核对的地方。”**
+3. 展开 ReSheet 卡片，双击原图中商品 A 的销量 **C2**，把 **50** 改为 **60**，按回车。
+
+| 商品 A | 销售额 | 总成本 | 利润 | 利润率 |
+| --- | ---: | ---: | ---: | ---: |
+| 销量 50 | 5,000 | 3,000 | 2,000 | 40% |
+| 销量 60 | 6,000 | 3,600 | 2,400 | 40% |
+
+点 **试算**，可以先看单位成本降低 10% 后的利润，再决定是否应用。点 **导出 Excel**，销售额会保留 `=B2*C2` 这样的公式，**Original** 工作表保留初始识别文本。
+
+**核对公式依据。** 截图只显示结果，多种公式可能得到相同数值。遇到冲突，先对照原图再决定是否采用公式。[用含错误总价的样图体验冲突提示](https://raw.githubusercontent.com/hccccc01333/dsh-excel-chat/master/examples/resheet-conflict.png)。
+
+默认视觉模式会把截图发给配置的视觉服务。敏感表格建议使用本机图片路径和 Windows 本地 OCR。直接粘贴到聊天里的图片也可能随消息发送给会话模型。[查看识别模式与隐私说明](#resheet-截图复活)。
+
+<details>
+<summary>查看已有工作簿的公式核验示例</summary>
+
+![示例工作簿的公式异常检出与修复前后对照](assets/before-after.png)
+
+在安装好依赖的仓库中运行 `npm run demo`，可以跟着示例查看编辑、核验和修复过程，无需模型或 DSH。
+
+</details>
 
 ## 为什么用它
 
@@ -49,6 +69,7 @@
 **v0.47.2**（2026-12-23）· [完整更新日志](CHANGELOG.md) · [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases)
 ## 目录
 
+- [销售截图示例](#用一张销售截图试试-resheet) · [识别与隐私](#resheet-截图复活) · [ReSheetBench](#resheetbench-自动化验收)
 - [为什么用它](#为什么用它) · [最近更新](#最近更新)
 - [界面预览](#界面预览工具结果卡片) · [架构](#架构) · [5 分钟上手](#5-分钟上手)
 - [工具](#工具)（[先看懂文件](#先看懂文件) · [动手改文件](#动手改文件) · [公式体检与修复](#公式体检与修复这个项目的核心) · [对比与图表](#对比与图表)）
