@@ -66,7 +66,8 @@
 
 ## 最近更新
 
-**v0.47.2**（2026-12-23）· [完整更新日志](CHANGELOG.md) · [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases)
+**v0.48.0**（2026-12-27）· [完整更新日志](CHANGELOG.md) · [Releases](https://github.com/hccccc01333/dsh-excel-chat/releases)
+
 ## 目录
 
 - [销售截图示例](#用一张销售截图试试-resheet) · [识别与隐私](#resheet-截图复活) · [ReSheetBench](#resheetbench-自动化验收)
@@ -213,7 +214,7 @@ dsh-excel-chat-doctor                              # npm 全局/npx 可用时
 **平台说明**：公式校验/修复、读写单元格、样式、汇总、合并、邮件合并等功能跨平台；
 图表创建/改参、原生透视表、图表 PNG 导出、PDF 导出需要 Windows + 本机安装 Excel。
 
-**锁定版本**：`dsh plugin --profile demo add dsh-excel-chat@0.47.2`（不写版本默认 latest）。
+**锁定版本**：`dsh plugin --profile demo add dsh-excel-chat@0.48.0`（不写版本默认 latest）。
 
 **切换输出语言**（默认中文）：在 profile 的 `cordis.patch.yml` 里加一条覆盖——
 `- id: vera` / `config:` / `language: en`。注意**只翻译给人看的消息**，工作簿里的数据

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+<!-- Write user-visible changes here before the next release. -->
+
+## v0.48.0 — 2026-12-27
+
 ### ReSheet 截图复活
 
 在 DeepSeek Harness 里把表格截图恢复成可编辑、可重算的 Excel。安装或更新 ExcelChat 后重启 DSH，发送一张表格截图和“恢复成可计算的 Excel”，再展开 ReSheet 卡片。
