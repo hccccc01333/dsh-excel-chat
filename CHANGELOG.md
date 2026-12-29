@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-<!-- Write user-visible changes here before the next release. -->
+### 修复重复汇总时总计翻倍的问题
+
+在同一张工作表重跑 `aggregateReport` 时，如果分组或指标减少，插件会清除超出新范围的旧汇总结果，保留旁边的手写数据和公式。
+
+感谢 @streetlampduck-debug 在 [#9](https://github.com/hccccc01333/dsh-excel-chat/issues/9) 提供复现数据。把订单号 C03 改为 B02 后，桌面 Excel 重算得到 A01 为 100 元、B02 为 50 元，只有一行总计 150 元。这个例子也已加入[汇总教程](https://github.com/hccccc01333/dsh-excel-chat/blob/v0.48.1/docs/usage.md#数据分析透视--汇总--高级筛选)。
+
+**已有两行总计的工作簿**可以在更新插件并重启 DSH 后，使用原选区和同名输出表再运行一次汇总。若手动改过旧表头或公式，请核对结果，插件只会自动清理能识别的旧汇总区域。
 
 ## v0.48.0 — 2026-12-27
 

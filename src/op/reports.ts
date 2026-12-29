@@ -245,6 +245,59 @@ const REPORT_FUNCTIONS: Record<string, string> = {
   min: 'MINIFS',
 }
 
+const REPORT_LABELS: Record<string, string> = {
+  sum: '合计',
+  average: '平均',
+  count: '计数',
+  counta: '非空计数',
+  max: '最大',
+  min: '最小',
+}
+
+// v0.48.0 stored no report bounds. Recognize each contiguous metric by its
+// header, group formulas and exact footer, including stale footers from reruns.
+function previousMetricEnd(sheet: ExcelJS.Worksheet, column: number): number {
+  const header = sheet.findCell(1, column)?.value
+  if (typeof header !== 'string') return 0
+  const metric = Object.keys(REPORT_LABELS).find(key => header.endsWith(` ${REPORT_LABELS[key]}`))
+  if (!metric) return 0
+
+  const col = numberToColumn(column)
+  let end = 0
+  for (let row = 2; row <= sheet.rowCount; row++) {
+    const formula = sheet.findCell(row, column)?.formula
+    if (!formula) break
+    if (formula.startsWith(`${REPORT_FUNCTIONS[metric]}(`) && formula.endsWith(`,A${row})`)) continue
+    if (sheet.findCell(row, 1)?.value !== '总计' || formula !== `SUM(${col}2:${col}${row - 1})`) break
+    end = row
+  }
+  return end
+}
+
+function clearReportOverflow(sheet: ExcelJS.Worksheet, lastRow: number, lastColumn: number): void {
+  function clearColumn(col: number, end: number) {
+    const first = col > lastColumn ? 1 : lastRow + 1
+    for (let row = first; row <= end; row++) {
+      const cell = sheet.findCell(row, col)
+      if (!cell || cell.isMerged) continue
+      cell.value = null
+      // Drop the generated bold style without mutating shared ExcelJS styles.
+      if (cell.font?.bold && Object.keys(cell.font).length === 1) cell.style = { ...cell.style, font: undefined }
+    }
+  }
+
+  // Keep A intact until every metric has checked its footer against the label.
+  const width = sheet.findRow(1)?.cellCount ?? 0
+  let groupEnd = 0
+  for (let col = 2; col <= width; col++) {
+    const end = previousMetricEnd(sheet, col)
+    if (!end) break
+    if (col === 2) groupEnd = end
+    clearColumn(col, end)
+  }
+  clearColumn(1, groupEnd)
+}
+
 /**
  * True when a row carries SUBTOTAL formulas. That is the marker `applySubtotal`
  * writes, and the only subtotal marker that does not depend on the label's
@@ -292,22 +345,15 @@ export function applyAggregateReport(
   const outputSheetName = options.outputSheet ?? `${sourceSheet}-汇总`
   let output = findSheet(workbook, outputSheetName)
   if (!output) output = workbook.addWorksheet(outputSheetName)
+  else clearReportOverflow(output, groupValues.length + 2, options.metrics.length + 1)
   const groupHeader = String(parsed.sheet.getCell(`${numberToColumn(groupCol)}${parsed.startRow}`).value ?? options.groupColumn)
   output.getCell('A1').value = groupHeader
   output.getCell('A1').font = { bold: true }
-  const metricLabels: Record<string, string> = {
-    sum: '合计',
-    average: '平均',
-    count: '计数',
-    counta: '非空计数',
-    max: '最大',
-    min: '最小',
-  }
   options.metrics.forEach((metric, index) => {
     const metricCol = columnToNumber(metric.column)
     const header = String(parsed.sheet.getCell(`${numberToColumn(metricCol)}${parsed.startRow}`).value ?? metric.column)
     const cell = output.getCell(`${numberToColumn(2 + index)}1`)
-    cell.value = `${header} ${metricLabels[metric.function]}`
+    cell.value = `${header} ${REPORT_LABELS[metric.function]}`
     cell.font = { bold: true }
     void metricCol
   })
