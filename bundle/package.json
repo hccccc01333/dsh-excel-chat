@@ -1,6 +1,6 @@
 {
   "name": "dsh-excel-chat",
-  "version": "0.48.0",
+  "version": "0.48.1",
   "description": "ExcelChat for DeepSeek Harness. Recover editable Excel workbooks from screenshots with ReSheet, verify formulas, run what-if scenarios and export XLSX files.",
   "license": "MIT",
   "type": "module",

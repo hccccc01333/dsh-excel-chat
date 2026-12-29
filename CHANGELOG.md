@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+<!-- Write user-visible changes here before the next release. -->
+
+## v0.48.1 — 2026-12-29
+
 ### 修复重复汇总时总计翻倍的问题
 
 在同一张工作表重跑 `aggregateReport` 时，如果分组或指标减少，插件会清除超出新范围的旧汇总结果，保留旁边的手写数据和公式。
