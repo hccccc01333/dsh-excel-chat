@@ -4,6 +4,16 @@
 
 <!-- Write user-visible changes here before the next release. -->
 
+## v0.48.2 — 2027-01-02
+
+### 兼容 DSH 0.4.0-rc.2
+
+修复 [#10](https://github.com/hccccc01333/dsh-excel-chat/issues/10)。旧版插件声明的兼容范围排除了 DSH 0.4，可能导致启动器跳过整个插件。感谢 @Dsawang 提供反馈。
+
+本次更新调整了四项 DSH 依赖的兼容范围，并在 0.4.0-rc.2 工具运行时验证了 30 个工具的注册。原有 0.1.0-rc.5 至 0.3 系列的版本声明保持兼容。
+
+请在当前 DSH 配置中将 ExcelChat 更新到 0.48.2，重启 DSH 后运行 `/excel-doctor` 检查插件加载情况。
+
 ## v0.48.1 — 2026-12-29
 
 ### 修复重复汇总时总计翻倍的问题

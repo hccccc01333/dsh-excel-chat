@@ -53,6 +53,8 @@ const SUPPORTED_KERNELS = [
   '0.3.0-rc.3',
   '0.3.0-rc.4',
   '0.3.0-rc.5',
+  '0.4.0-rc.1',
+  '0.4.0-rc.2',
 ]
 
 test('every published dsh kernel satisfies the bundle peer range', () => {
@@ -69,11 +71,11 @@ test('every published dsh kernel satisfies the bundle peer range', () => {
 test('the peer range still stops short of the next kernel minor', () => {
   // Claiming a kernel we have never run on would trade a silent skip for a crash.
   //
-  // `0.4.0-rc.1` is checked as well as `0.4.0`, because `<0.4.0` alone does not exclude it:
+  // `0.5.0-rc.1` is checked as well as `0.5.0`, because `<0.5.0` alone does not exclude it:
   // the host evaluates peers with `includePrerelease`, and a prerelease sorts *below* its
-  // release, so a plain upper bound of `0.4.0` admits every `0.4.0-rc.*`. The range ends at
-  // `<0.4.0-0` — the lowest possible 0.4.0 prerelease — which is what actually stops them.
-  for (const untested of ['0.4.0-rc.1', '0.4.0']) {
+  // release, so a plain upper bound of `0.5.0` admits every `0.5.0-rc.*`. The range ends at
+  // `<0.5.0-0` — the lowest possible 0.5.0 prerelease — which is what actually stops them.
+  for (const untested of ['0.5.0-rc.1', '0.5.0']) {
     const peers = incompatibleDshPeers(manifest, untested)
     assert.ok(
       Object.keys(peers).length > 0,
